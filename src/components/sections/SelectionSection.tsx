@@ -1,0 +1,500 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Check,
+  Download,
+  ExternalLink,
+  MessageSquare,
+  Plus,
+} from 'lucide-react';
+import { VEZA_CATALOG } from '../../data/seedData';
+import {
+  formatCategoryShort,
+  selectVezaUnits,
+} from '../../utils/hvacCalculations';
+import type {
+  EquipmentCategory,
+  ExecutionType,
+  HvacProject,
+  RequestEquipmentItem,
+  VezaCatalogUnit,
+} from '../../types/hvac';
+
+interface SelectionSectionProps {
+  projects: HvacProject[];
+  initialCategory?: EquipmentCategory | 'all';
+  initialAirflow?: number;
+  initialPressure?: number;
+  onSyncQuery?: (airflowM3h?: number, pressurePa?: number, category?: EquipmentCategory | 'all') => void;
+  onAddUnitToDraft: (
+    item: Omit<RequestEquipmentItem, 'id'>,
+    projectId: string,
+  ) => void;
+  onDiscussUnitInChat: (unit: VezaCatalogUnit, airflowM3h?: number, pressurePa?: number) => void;
+}
+
+const CATEGORIES: Array<{ id: EquipmentCategory | 'all'; label: string }> = [
+  { id: 'all', label: 'Все серии' },
+  { id: 'ahu', label: 'ВЕРОСА (ЦК)' },
+  { id: 'fan', label: 'Вентиляторы' },
+  { id: 'valve', label: 'Клапаны' },
+  { id: 'heater', label: 'Завесы и АВО' },
+];
+
+const EXECUTIONS = [
+  'Все',
+  'Общепромышленное',
+  'Уличное (У1)',
+  'Дымоудаление (ДУ)',
+  'Медицинское (гигиеническое)',
+];
+
+export const SelectionSection: React.FC<SelectionSectionProps> = ({
+  projects,
+  initialCategory = 'all',
+  initialAirflow,
+  initialPressure,
+  onSyncQuery,
+  onAddUnitToDraft,
+  onDiscussUnitInChat,
+}) => {
+  const [category, setCategory] = useState<EquipmentCategory | 'all'>(initialCategory);
+  const [airflowStr, setAirflowStr] = useState<string>(
+    initialAirflow !== undefined ? String(initialAirflow) : '6500',
+  );
+  const [pressureStr, setPressureStr] = useState<string>(
+    initialPressure !== undefined ? String(initialPressure) : '',
+  );
+  const [executionFilter, setExecutionFilter] = useState<string>('Все');
+  const [systemTag, setSystemTag] = useState<string>('П1');
+  const [projectId, setProjectId] = useState<string>(projects[0]?.id ?? '');
+  const [addedUnitId, setAddedUnitId] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (initialCategory) setCategory(initialCategory);
+  }, [initialCategory]);
+
+  React.useEffect(() => {
+    if (typeof initialAirflow === 'number' && initialAirflow > 0) {
+      setAirflowStr(String(initialAirflow));
+    }
+  }, [initialAirflow]);
+
+  React.useEffect(() => {
+    if (typeof initialPressure === 'number' && initialPressure > 0) {
+      setPressureStr(String(initialPressure));
+    }
+  }, [initialPressure]);
+
+  const parsedAirflow = airflowStr.trim() ? Number(airflowStr) : undefined;
+  const parsedPressure = pressureStr.trim() ? Number(pressureStr) : undefined;
+  const isPartialWithoutPressure =
+    typeof parsedAirflow === 'number' &&
+    parsedAirflow > 0 &&
+    !(typeof parsedPressure === 'number' && parsedPressure > 0);
+
+  const handleCategoryChange = (nextCat: EquipmentCategory | 'all') => {
+    setCategory(nextCat);
+    onSyncQuery?.(parsedAirflow, parsedPressure, nextCat);
+  };
+
+  const handleAirflowChange = (val: string) => {
+    setAirflowStr(val);
+    onSyncQuery?.(val.trim() ? Number(val) : undefined, parsedPressure, category);
+  };
+
+  const handlePressureChange = (val: string) => {
+    setPressureStr(val);
+    onSyncQuery?.(parsedAirflow, val.trim() ? Number(val) : undefined, category);
+  };
+
+  const matches = useMemo(
+    () =>
+      selectVezaUnits(VEZA_CATALOG, {
+        category,
+        airflowM3h: parsedAirflow && parsedAirflow > 0 ? parsedAirflow : undefined,
+        pressurePa: parsedPressure && parsedPressure > 0 ? parsedPressure : undefined,
+        executionFilter,
+      }),
+    [category, parsedAirflow, parsedPressure, executionFilter],
+  );
+
+  const handleAddToDraft = (unit: VezaCatalogUnit) => {
+    const exec: ExecutionType =
+      executionFilter !== 'Все'
+        ? (executionFilter as ExecutionType)
+        : 'Уточняется';
+
+    onAddUnitToDraft(
+      {
+        systemTag: systemTag.trim() || (unit.category === 'fan' ? 'В1' : 'П1'),
+        category: unit.category,
+        modelHint: unit.model,
+        airflowM3h: parsedAirflow && parsedAirflow > 0 ? parsedAirflow : unit.minAirflowM3h,
+        pressurePa: parsedPressure && parsedPressure > 0 ? parsedPressure : undefined,
+        execution: exec,
+        heaterType: unit.category === 'ahu' ? 'Уточняется' : undefined,
+        quantity: 1,
+        notes: isPartialWithoutPressure
+          ? `Предварительный подбор ${unit.model} по расходу (напор ΔP не указан, диапазон модели ${unit.minPressurePa}–${unit.maxPressurePa} Па).`
+          : `Подобрано в веб-модуле ВЕЗА: ${unit.model}.`,
+      },
+      projectId,
+    );
+
+    setAddedUnitId(unit.id);
+    window.setTimeout(() => setAddedUnitId(null), 2200);
+  };
+
+  const handleDownloadSpec = (unit: VezaCatalogUnit) => {
+    const lines = [
+      `ОПРОСНЫЙ ЛИСТ / ПРЕДВАРИТЕЛЬНЫЙ ПОДБОР ВЕЗА`,
+      `Модель: ${unit.model} (${unit.series})`,
+      `Система: ${systemTag || 'П1'}`,
+      `Расход воздуха L: ${parsedAirflow ? `${parsedAirflow} м³/ч` : `${unit.minAirflowM3h}–${unit.maxAirflowM3h} м³/ч`}`,
+      `Полный напор ΔP: ${parsedPressure ? `${parsedPressure} Па` : `Не указан (допустимый диапазон модели: ${unit.minPressurePa}–${unit.maxPressurePa} Па)`}`,
+      `Габариты (Ш×В×Д): ${unit.dimensionsMm} мм`,
+      `Ориентировочная мощность: ${unit.powerKw}`,
+      `Акустический уровень: ${unit.noiseDb} дБА`,
+      `Доступные BIM-модели: ${unit.bimFormats.join(', ')}`,
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `veza-${unit.id}-spec.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Category Filter Tabs */}
+      <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+        {CATEGORIES.map((cat) => (
+          <button
+            key={cat.id}
+            type="button"
+            onClick={() => handleCategoryChange(cat.id)}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              category === cat.id
+                ? 'bg-white text-[#0C2419] shadow-xs'
+                : 'text-slate-600 hover:text-[#0C2419]'
+            }`}
+          >
+            {cat.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Partial-data friendly Selection Form */}
+      <div className="bg-[#F7FAF8] border border-slate-200 rounded-xl p-4 space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 items-end">
+          <div>
+            <label
+              htmlFor="sel-airflow"
+              className="block text-xs font-medium text-slate-600 mb-1 whitespace-nowrap"
+            >
+              Расход воздуха L, м³/ч
+            </label>
+            <input
+              id="sel-airflow"
+              type="number"
+              min={0}
+              step={200}
+              value={airflowStr}
+              onChange={(e) => handleAirflowChange(e.target.value)}
+              placeholder="Напр. 6500"
+              className="w-full h-9 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#007A3D]"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="sel-pressure"
+              className="block text-xs font-medium text-slate-600 mb-1 whitespace-nowrap"
+            >
+              Напор ΔP, Па <span className="text-slate-400 font-normal">(опц.)</span>
+            </label>
+            <input
+              id="sel-pressure"
+              type="number"
+              min={0}
+              step={20}
+              value={pressureStr}
+              onChange={(e) => handlePressureChange(e.target.value)}
+              placeholder="Уточняется"
+              className="w-full h-9 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#007A3D]"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="sel-execution"
+              className="block text-xs font-medium text-slate-600 mb-1 whitespace-nowrap"
+            >
+              Исполнение
+            </label>
+            <select
+              id="sel-execution"
+              value={executionFilter}
+              onChange={(e) => setExecutionFilter(e.target.value)}
+              className="w-full h-9 px-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#007A3D]"
+            >
+              {EXECUTIONS.map((ex) => (
+                <option key={ex} value={ex}>
+                  {ex}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="sel-tag"
+              className="block text-xs font-medium text-slate-600 mb-1 whitespace-nowrap"
+            >
+              Система / Проект
+            </label>
+            <div className="flex gap-1.5">
+              <input
+                id="sel-tag"
+                type="text"
+                value={systemTag}
+                onChange={(e) => setSystemTag(e.target.value)}
+                aria-label="Обозначение системы для переноса в черновик"
+                className="w-16 h-9 px-2 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#007A3D]"
+              />
+              <select
+                value={projectId}
+                onChange={(e) => setProjectId(e.target.value)}
+                aria-label="Проект для черновика"
+                className="flex-1 min-w-0 h-9 px-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#007A3D]"
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Helpful engineering notice when pressure is left blank */}
+        {isPartialWithoutPressure && (
+          <div className="pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800">
+            <span>
+              <strong>Режим неполных данных:</strong> напор ΔP не задан. Показаны типоразмеры по
+              расходу L = {parsedAirflow?.toLocaleString('ru-RU')} м³/ч с рабочим диапазоном напоров
+              — можно добавить в черновик и дополнить позже.
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Results list */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold text-[#0C2419]">
+            Подходящие типоразмеры ВЕЗА ({matches.length})
+          </h3>
+          {pressureStr && (
+            <button
+              type="button"
+              onClick={() => setPressureStr('')}
+              className="text-xs font-medium text-[#007A3D] hover:underline cursor-pointer"
+            >
+              Сбросить напор ΔP
+            </button>
+          )}
+        </div>
+
+        {matches.length === 0 ? (
+          <div className="p-6 text-center bg-white border border-slate-200 rounded-xl space-y-2">
+            <p className="text-sm font-medium text-slate-700">
+              По заданным параметрам типовых моделей не найдено
+            </p>
+            <p className="text-xs text-slate-500">
+              Попробуйте снять ограничение по напору ΔP или выбрать «Все серии» — инженеры ВЕЗА
+              выполнят нестандартный подбор.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setCategory('all');
+                setPressureStr('');
+                setExecutionFilter('Все');
+              }}
+              className="mt-2 px-3 py-1.5 text-xs font-semibold text-[#007A3D] bg-[#007A3D]/10 rounded-lg cursor-pointer"
+            >
+              Сбросить фильтры
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {matches.map(({ unit, isPartialQuery, loadPercent, pressureNote }) => {
+              const isAdded = addedUnitId === unit.id;
+              return (
+                <article
+                  key={unit.id}
+                  className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 hover:border-slate-300 transition-colors"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="text-xs text-slate-500">
+                        {formatCategoryShort(unit.category)} · {unit.series} · BIM:{' '}
+                        {unit.bimFormats.join(', ')}
+                      </p>
+                      <h4 className="text-base font-bold text-[#0C2419] mt-0.5">
+                        {unit.model}
+                      </h4>
+                    </div>
+                    {loadPercent !== null && (
+                      <div className="text-right">
+                        <p className="text-xs text-slate-500">Загрузка сечения</p>
+                        <p className="text-sm font-bold font-mono-tech text-[#007A3D]">
+                          {loadPercent}%
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  <p className="text-xs text-slate-600">{unit.summary}</p>
+
+                  {/* Technical specs grid */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-2.5 border-y border-slate-100 text-xs">
+                    <div>
+                      <span className="text-slate-500 block">Расход L</span>
+                      <span className="font-mono-tech font-semibold text-slate-800">
+                        {unit.minAirflowM3h.toLocaleString('ru-RU')}–
+                        {unit.maxAirflowM3h.toLocaleString('ru-RU')} м³/ч
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Габариты (Ш×В×Д)</span>
+                      <span className="font-mono-tech font-semibold text-slate-800">
+                        {unit.dimensionsMm} мм
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Привод / Мощность</span>
+                      <span className="font-mono-tech font-semibold text-slate-800">
+                        {unit.powerKw}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Шум Lw</span>
+                      <span className="font-mono-tech font-semibold text-slate-800">
+                        {unit.noiseDb} дБА
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p
+                      className={`text-xs font-medium ${
+                        isPartialQuery ? 'text-amber-700' : 'text-emerald-700'
+                      }`}
+                    >
+                      {pressureNote}
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleAddToDraft(unit)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                          isAdded
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-[#007A3D] hover:bg-[#006331] text-white'
+                        }`}
+                      >
+                        {isAdded ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Добавлено в черновик</span>
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>
+                              {isPartialWithoutPressure
+                                ? 'В черновик (без напора)'
+                                : 'В черновик заявки'}
+                            </span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onDiscussUnitInChat(unit, parsedAirflow, parsedPressure)
+                        }
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[#0C2419] bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Обсудить в чате</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadSpec(unit)}
+                        aria-label={`Скачать опросный лист ${unit.model}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Лист (.txt)</span>
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Desktop VEZA software suite reference */}
+      <div className="pt-3 border-t border-slate-200">
+        <p className="text-xs font-semibold text-slate-500 mb-2.5">
+          Фирменные программы подбора и BIM-модули ВЕЗА
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {[
+            {
+              name: 'ВЕЗА-Подбор ВЕРОСА',
+              desc: 'Аэродинамика, акустика, i-d диаграмма, DWG/Revit',
+              action: () => setCategory('ahu'),
+            },
+            {
+              name: 'FanSelect ВРАН / КРОС',
+              desc: 'Рабочие точки, подбор двигателей и ПЧ, ДУ 400/600 °C',
+              action: () => setCategory('fan'),
+            },
+            {
+              name: 'Клапан-Подбор + BIM',
+              desc: 'Живое сечение КПУ/КПД, потери давления, семейства .rfa',
+              action: () => setCategory('valve'),
+            },
+          ].map((tool) => (
+            <button
+              key={tool.name}
+              type="button"
+              onClick={tool.action}
+              className="p-3 text-left bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors cursor-pointer group"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#0C2419] group-hover:text-[#007A3D]">
+                  {tool.name}
+                </span>
+                <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+              </div>
+              <p className="text-[11px] text-slate-500 mt-1 leading-snug">{tool.desc}</p>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
