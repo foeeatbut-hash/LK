@@ -11,6 +11,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import type {
+  CalcProgram,
   EquipmentCategory,
   HvacProject,
   SavedCalculation,
@@ -35,6 +36,7 @@ interface SectionDropdownMenuProps {
   onCreateDraft: () => void;
   onOpenRequest: (requestId: string, projectId: string, beside?: boolean) => void;
   onOpenSelectionCategory: (category: EquipmentCategory | 'all', beside?: boolean) => void;
+  onOpenCalcProgram?: (program: CalcProgram) => void;
 }
 
 export const SectionDropdownMenu: React.FC<SectionDropdownMenuProps> = ({
@@ -52,6 +54,7 @@ export const SectionDropdownMenu: React.FC<SectionDropdownMenuProps> = ({
   onCreateDraft,
   onOpenRequest,
   onOpenSelectionCategory,
+  onOpenCalcProgram,
 }) => {
   const projectLabel = currentProject
     ? currentProject.shortName || currentProject.name
@@ -178,18 +181,25 @@ export const SectionDropdownMenu: React.FC<SectionDropdownMenuProps> = ({
           <p className="px-2.5 py-1 text-[11px] font-medium text-[var(--text-3)]">
             Программы расчёта ОВиК
           </p>
-          {[
-            { label: 'Воздухообмен помещений', hint: 'По людям, кратности и нормам' },
-            { label: 'Аэродинамика воздуховодов', hint: 'Сечение, скорость, потери ΔP' },
-            { label: 'Нагрев и охлаждение воздуха', hint: 'Мощность Q, расход теплоносителя' },
-          ].map((prog) => (
+          {(
+            [
+              { id: 'airExchange', label: 'Воздухообмен помещений', hint: 'Люди, тепло, влага, кратность · до 5 м³/ч' },
+              { id: 'id', label: 'i-d диаграмма влажного воздуха', hint: 'Молье, Магнус, нагрев, осушение, конденсат' },
+              { id: 'heatCool', label: 'Нагрев и охлаждение воздуха', hint: 'Мощность Q по ρ(t), вода, гликоль, DX' },
+              { id: 'aero', label: 'Аэродинамика сети', hint: 'Альтшуль λ, Σζ·Pд, участки и невязки' },
+            ] as { id: CalcProgram; label: string; hint: string }[]
+          ).map((prog) => (
             <button
-              key={prog.label}
+              key={prog.id}
               type="button"
               role="menuitem"
               onClick={() => {
                 onClose();
-                onOpenSection('calculations');
+                if (onOpenCalcProgram) {
+                  onOpenCalcProgram(prog.id);
+                } else {
+                  onOpenSection('calculations');
+                }
               }}
               className="w-full px-2.5 py-2 rounded-lg text-left hover:bg-[var(--hover)] flex items-start gap-2 transition-colors cursor-pointer"
             >

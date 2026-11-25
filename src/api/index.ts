@@ -28,6 +28,10 @@ import {
   detectAffectedCalculations,
   type CalcImpactGroup,
 } from '../utils/projectData';
+import {
+  detachFieldSourcesForCalc,
+  hasEstimatedFields,
+} from '../utils/calcCore';
 import { ApiError, runMockRequest } from './client';
 import { eventLog } from './events';
 import { getDb, resetMockDb } from './mockDb';
@@ -513,12 +517,15 @@ function markProjectCalculationsStale(
   staleReason: string,
 ): string[] {
   const db = getDb();
-  const projectCalcs = db.calculations.filter((c) => c.projectId === projectId);
+  const projectCalcs = db.calculations.filter(
+    (c) => c.projectId === projectId && c.state !== 'archived',
+  );
   const affected = detectAffectedCalculations(projectCalcs, impactGroup);
   const affectedIds: string[] = [];
   for (const calc of affected) {
     calc.stale = true;
     calc.staleReason = staleReason;
+    calc.state = 'stale';
     affectedIds.push(calc.id);
   }
   return affectedIds;
@@ -800,7 +807,7 @@ export async function deleteProject(
 }
 
 export async function saveCalculation(
-  input: Omit<SavedCalculation, 'id' | 'createdAt'>,
+  input: Omit<SavedCalculation, 'id' | 'createdAt'> & { id?: string },
   actor?: UserProfile,
 ): Promise<SavedCalculation> {
   return runMockRequest('сохранение расчёта', () => {
@@ -811,10 +818,98 @@ export async function saveCalculation(
       throw new ApiError('FORBIDDEN', 'Нет прав на сохранение расчёта в этот проект.');
     }
 
+    const nowIso = new Date().toISOString();
+    const isPreliminary = Boolean(
+      input.preliminary || (input.inputs && hasEstimatedFields(input.inputs)),
+    );
+    const nextState = isPreliminary ? 'preliminary' : 'actual';
+
+    // If updating an existing calculation, create a new revision and archive the prior snapshot (§2.4)
+    if (input.id) {
+      const existingIdx = db.calculations.findIndex((c) => c.id === input.id);
+      if (existingIdx !== -1) {
+        const prev = db.calculations[existingIdx];
+        const prevRev = prev.revision ?? 1;
+        const archivedSnapshot = {
+          revision: prevRev,
+          savedAt: prev.updatedAt || prev.createdAt,
+          savedBy: prev.createdBy || user.name,
+          state: 'archived' as const,
+          summary: prev.summary,
+          airflowM3h: prev.airflowM3h,
+          estimatedPressurePa: prev.estimatedPressurePa,
+          thermalPowerKw: prev.thermalPowerKw,
+          inputs: prev.inputs ? clone(prev.inputs) : undefined,
+          tableRows: prev.tableRows ? clone(prev.tableRows) : undefined,
+        };
+        const nextRev = prevRev + 1;
+        const updated: SavedCalculation = {
+          ...prev,
+          ...input,
+          id: prev.id,
+          createdAt: prev.createdAt,
+          updatedAt: nowIso,
+          createdBy: user.name,
+          revision: nextRev,
+          state: nextState,
+          preliminary: isPreliminary,
+          stale: false,
+          staleReason: undefined,
+          staleReasons: undefined,
+          revisions: [archivedSnapshot, ...(prev.revisions ?? [])],
+        };
+        db.calculations[existingIdx] = updated;
+
+        // Mark any other calculations that read from this calc as stale (no auto-recalc §2.4)
+        for (const other of db.calculations) {
+          if (other.id === updated.id || other.state === 'archived') continue;
+          const usesThis = other.inputs?.some(
+            (f) => f.source.kind === 'calc' && f.source.refId === updated.id,
+          );
+          if (usesThis) {
+            other.stale = true;
+            other.state = 'stale';
+            other.staleReason = `Обновлён источник «${updated.title}» (ред. ${nextRev})`;
+          }
+        }
+
+        eventLog.record({
+          actor: user,
+          projectId: updated.projectId,
+          entityKind: 'calculation',
+          entityId: updated.id,
+          action: 'calculation.revision_saved',
+          summary: `Сохранена ред. ${nextRev} расчёта «${updated.title}» (${updated.summary})`,
+          before: { revision: prevRev, summary: prev.summary },
+          after: {
+            revision: nextRev,
+            state: updated.state,
+            airflowM3h: updated.airflowM3h,
+            estimatedPressurePa: updated.estimatedPressurePa,
+            thermalPowerKw: updated.thermalPowerKw,
+          },
+          visibility: 'all',
+          resolutionLevel: 'self',
+        });
+
+        return clone(updated);
+      }
+    }
+
     const created: SavedCalculation = {
       ...input,
       id: `calc-${Date.now()}`,
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      createdBy: user.name,
+      revision: input.revision ?? 1,
+      state: nextState,
+      preliminary: isPreliminary,
+      stale: false,
+      staleReason: undefined,
+      staleReasons: undefined,
+      feeds: input.feeds ?? [],
+      revisions: input.revisions ?? [],
     };
     db.calculations.unshift(created);
 
@@ -824,8 +919,10 @@ export async function saveCalculation(
       entityKind: 'calculation',
       entityId: created.id,
       action: 'calculation.saved',
-      summary: `Сохранён расчёт «${created.title}» (${created.summary})`,
+      summary: `Сохранён расчёт «${created.title}» · ред. ${created.revision} (${created.summary})`,
       after: {
+        revision: created.revision,
+        state: created.state,
         airflowM3h: created.airflowM3h,
         estimatedPressurePa: created.estimatedPressurePa,
         thermalPowerKw: created.thermalPowerKw,
@@ -835,6 +932,212 @@ export async function saveCalculation(
     });
 
     return clone(created);
+  });
+}
+
+export async function applyCalculationToSystem(
+  params: {
+    projectId: string;
+    systemTag: string;
+    calcId?: string;
+    programTitle: string;
+    revision: number;
+    preliminary?: boolean;
+    airflowM3h?: number;
+    pressurePa?: number;
+    heatKw?: number;
+    coolKw?: number;
+  },
+  actor?: UserProfile,
+): Promise<{ system: HvacSystem; staleCalculationIds: string[] }> {
+  return runMockRequest('запись расчёта в систему проекта', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const proj = findProject(params.projectId);
+    if (!proj) {
+      throw new ApiError('NOT_FOUND', 'Проект не найден.');
+    }
+    if (!can(user, 'calc:write', proj)) {
+      throw new ApiError('FORBIDDEN', 'Нет прав на запись результатов в системы проекта.');
+    }
+
+    const tag = params.systemTag.trim() || 'П1';
+    let sys = db.systems.find(
+      (s) => s.projectId === params.projectId && s.tag.toLowerCase() === tag.toLowerCase(),
+    );
+
+    const sourceLabel = `${params.programTitle} · ред. ${params.revision}${
+      params.preliminary ? ' (предв.)' : ''
+    }`;
+    const source = {
+      kind: 'calc' as const,
+      refId: params.calcId,
+      revision: params.revision,
+      label: sourceLabel,
+    };
+
+    if (!sys) {
+      sys = {
+        id: `sys-${Date.now()}`,
+        projectId: params.projectId,
+        tag,
+        kind: tag.toLowerCase().startsWith('в') ? 'exhaust' : 'supply',
+        rooms: [],
+      };
+      db.systems.push(sys);
+    }
+
+    const writtenKeys: string[] = [];
+    if (typeof params.airflowM3h === 'number' && params.airflowM3h > 0) {
+      sys.airflowM3h = { value: params.airflowM3h, unit: 'м³/ч', source, manualOverride: false };
+      writtenKeys.push(`L = ${params.airflowM3h} м³/ч`);
+    }
+    if (typeof params.pressurePa === 'number' && params.pressurePa > 0) {
+      sys.pressurePa = { value: params.pressurePa, unit: 'Па', source, manualOverride: false };
+      writtenKeys.push(`Pсв = ${params.pressurePa} Па`);
+    }
+    if (typeof params.heatKw === 'number' && params.heatKw > 0) {
+      sys.heatKw = { value: params.heatKw, unit: 'кВт', source, manualOverride: false };
+      writtenKeys.push(`Qнагр = ${params.heatKw} кВт`);
+    }
+    if (typeof params.coolKw === 'number' && params.coolKw > 0) {
+      sys.coolKw = { value: params.coolKw, unit: 'кВт', source, manualOverride: false };
+      writtenKeys.push(`Qохл = ${params.coolKw} кВт`);
+    }
+
+    // Record feed on the saved calculation if it exists
+    if (params.calcId) {
+      const calc = db.calculations.find((c) => c.id === params.calcId);
+      if (calc) {
+        const nextFeed = {
+          kind: 'system' as const,
+          refId: sys.id,
+          label: `система ${sys.tag} (${writtenKeys.join(', ')})`,
+          key: writtenKeys.join(','),
+          revision: params.revision,
+        };
+        calc.feeds = [
+          nextFeed,
+          ...(calc.feeds ?? []).filter((f) => !(f.kind === 'system' && f.refId === sys!.id)),
+        ];
+      }
+    }
+
+    // Mark other calculations that depend on this system as stale (skip the source calc itself)
+    const staleCalculationIds: string[] = [];
+    for (const c of db.calculations) {
+      if (c.projectId !== params.projectId || c.id === params.calcId || c.state === 'archived') {
+        continue;
+      }
+      const readsSystem = c.inputs?.some(
+        (f) => f.source.kind === 'system' && f.source.refId === sys!.id,
+      );
+      if (readsSystem) {
+        c.stale = true;
+        c.state = 'stale';
+        c.staleReason = `Обновлена система ${sys.tag} из «${sourceLabel}»`;
+        staleCalculationIds.push(c.id);
+      }
+    }
+
+    eventLog.record({
+      actor: user,
+      projectId: params.projectId,
+      entityKind: 'system',
+      entityId: sys.id,
+      action: 'calculation.applied_to_system',
+      summary: `В систему ${sys.tag} записано из «${sourceLabel}»: ${writtenKeys.join(', ')}`,
+      after: { systemTag: sys.tag, writtenKeys, revision: params.revision },
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+
+    return { system: clone(sys), staleCalculationIds };
+  });
+}
+
+export async function archiveCalculation(
+  calcId: string,
+  archived = true,
+  actor?: UserProfile,
+): Promise<SavedCalculation> {
+  return runMockRequest(archived ? 'архивирование расчёта' : 'восстановление расчёта', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const calc = db.calculations.find((c) => c.id === calcId);
+    if (!calc) {
+      throw new ApiError('NOT_FOUND', 'Расчёт не найден.');
+    }
+    const proj = findProject(calc.projectId);
+    if (!can(user, 'calc:write', proj)) {
+      throw new ApiError('FORBIDDEN', 'Нет прав на изменение статуса расчёта.');
+    }
+    calc.state = archived ? 'archived' : calc.preliminary ? 'preliminary' : 'actual';
+    calc.updatedAt = new Date().toISOString();
+
+    eventLog.record({
+      actor: user,
+      projectId: calc.projectId,
+      entityKind: 'calculation',
+      entityId: calc.id,
+      action: archived ? 'calculation.archived' : 'calculation.restored',
+      summary: archived
+        ? `Расчёт «${calc.title}» перенесён в архив`
+        : `Расчёт «${calc.title}» восстановлен из архива`,
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+
+    return clone(calc);
+  });
+}
+
+/**
+ * Detaches a calculation from the project chain (§2.2):
+ * Downstream calculations that took values from this calc keep their numeric values,
+ * while their field sources switch to 'manual'.
+ */
+export async function detachCalculationFromChain(
+  calcId: string,
+  actor?: UserProfile,
+): Promise<{ calculation: SavedCalculation; affectedDownstreamCount: number }> {
+  return runMockRequest('отвязка расчёта от цепочки', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const calc = db.calculations.find((c) => c.id === calcId);
+    if (!calc) {
+      throw new ApiError('NOT_FOUND', 'Расчёт не найден.');
+    }
+    const proj = findProject(calc.projectId);
+    if (!can(user, 'calc:write', proj)) {
+      throw new ApiError('FORBIDDEN', 'Нет прав на изменение связей расчёта.');
+    }
+
+    let affectedDownstreamCount = 0;
+    for (const other of db.calculations) {
+      if (other.id === calcId || !other.inputs) continue;
+      const { fields, detachedCount } = detachFieldSourcesForCalc(other.inputs, calcId);
+      if (detachedCount > 0) {
+        other.inputs = fields;
+        affectedDownstreamCount += 1;
+      }
+    }
+
+    calc.feeds = [];
+    calc.updatedAt = new Date().toISOString();
+
+    eventLog.record({
+      actor: user,
+      projectId: calc.projectId,
+      entityKind: 'calculation',
+      entityId: calc.id,
+      action: 'calculation.detached',
+      summary: `Расчёт «${calc.title}» отвязан от цепочки (затронуто зависимых: ${affectedDownstreamCount})`,
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+
+    return { calculation: clone(calc), affectedDownstreamCount };
   });
 }
 

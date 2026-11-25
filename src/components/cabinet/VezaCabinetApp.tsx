@@ -28,12 +28,15 @@ import {
 } from 'lucide-react';
 import {
   ApiError,
+  applyCalculationToSystem,
+  archiveCalculation,
   archiveProject,
   can,
   createProjectWithData,
   createRequestDraft,
   deleteProject,
   deleteRequest,
+  detachCalculationFromChain,
   dismissNotification,
   fetchCabinetBootstrap,
   markAllNotificationsRead,
@@ -52,6 +55,7 @@ import {
 } from '../../api';
 import type {
   CabinetNavigationIntent,
+  CalcProgram,
   ChatAttachment,
   EquipmentCategory,
   HvacProject,
@@ -330,6 +334,7 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
   const [newProjectWizardOpen, setNewProjectWizardOpen] = useState(false);
   const [settingsInitialGroup, setSettingsInitialGroup] =
     useState<ProjectSettingsGroupId>('general');
+  const [calcProgramSeed, setCalcProgramSeed] = useState<CalcProgram | undefined>(undefined);
 
   const bellBtnRef = useRef<HTMLButtonElement | null>(null);
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
@@ -806,14 +811,57 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
   };
 
   const handleSaveCalculation = async (
-    calc: Omit<SavedCalculation, 'id' | 'createdAt'>,
-  ) => {
+    calc: Omit<SavedCalculation, 'id' | 'createdAt'> & { id?: string },
+  ): Promise<SavedCalculation | null> => {
     setActionError(null);
     try {
-      await saveCalculation({
+      const saved = await saveCalculation({
         ...calc,
         projectId: calc.projectId || activeProjectId || data?.projects[0]?.id || '',
       });
+      await reloadCabinet(true);
+      return saved;
+    } catch (err) {
+      showActionError(err);
+      return null;
+    }
+  };
+
+  const handleApplyCalculationToSystem = async (params: {
+    projectId: string;
+    systemTag: string;
+    calcId?: string;
+    programTitle: string;
+    revision: number;
+    preliminary?: boolean;
+    airflowM3h?: number;
+    pressurePa?: number;
+    heatKw?: number;
+    coolKw?: number;
+  }) => {
+    setActionError(null);
+    try {
+      await applyCalculationToSystem(params);
+      await reloadCabinet(true);
+    } catch (err) {
+      showActionError(err);
+    }
+  };
+
+  const handleArchiveCalculation = async (calcId: string, archived: boolean) => {
+    setActionError(null);
+    try {
+      await archiveCalculation(calcId, archived);
+      await reloadCabinet(true);
+    } catch (err) {
+      showActionError(err);
+    }
+  };
+
+  const handleDetachCalculation = async (calcId: string) => {
+    setActionError(null);
+    try {
+      await detachCalculationFromChain(calcId);
       await reloadCabinet(true);
     } catch (err) {
       showActionError(err);
@@ -1121,13 +1169,18 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
         return (
           <CalculationsSection
             projects={data.projects}
+            rooms={data.rooms}
+            systems={data.systems}
+            catalog={data.catalog}
             calculations={data.calculations}
             activeProjectId={tab.projectId}
+            initialProgram={calcProgramSeed}
             canWrite={canWriteProject}
             compact={compact}
-            onSaveCalculation={(c) => {
-              void handleSaveCalculation(c);
-            }}
+            onSaveCalculation={handleSaveCalculation}
+            onApplyToSystem={handleApplyCalculationToSystem}
+            onArchiveCalculation={handleArchiveCalculation}
+            onDetachCalculation={handleDetachCalculation}
             onTransferToDraft={(item, projId) => {
               void handleCreateDraft(projId || activeProjectId || undefined, item, true);
             }}
@@ -1139,6 +1192,20 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                 key: s.key + 1,
               }));
               navigateToSection('selection', { beside: true, projectId: tab.projectId });
+            }}
+            onOpenSettingsBeside={(projId, group) => {
+              setSettingsInitialGroup(group ?? 'climate');
+              navigateToSection('project_settings', { beside: true, projectId: projId });
+            }}
+            onSendCalcToChat={(projId, summaryText) => {
+              const targetThread =
+                data.threads.find((t) => t.projectId === projId) ?? data.threads[0];
+              if (targetThread) setActiveThreadId(targetThread.id);
+              setChatPrefill(summaryText);
+              navigateToSection('communication', {
+                beside: true,
+                projectId: targetThread?.projectId ?? projId,
+              });
             }}
           />
         );
@@ -1431,6 +1498,10 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                           key: s.key + 1,
                         }));
                         navigateToSection('selection', { beside });
+                      }}
+                      onOpenCalcProgram={(prog) => {
+                        setCalcProgramSeed(prog);
+                        navigateToSection('calculations');
                       }}
                     />
                   )}
@@ -2193,12 +2264,14 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
             {splitOpen && rightTab && (
               <div
                 role="separator"
+                data-testid="split-pane-divider"
                 aria-orientation="vertical"
                 aria-label="Изменить ширину панелей"
                 aria-valuemin={30}
                 aria-valuemax={70}
                 aria-valuenow={splitPercent}
                 tabIndex={0}
+                title="Потяните, чтобы изменить ширину панелей (двойной клик — 50/50)"
                 onPointerDown={startSplitDrag}
                 onDoubleClick={() => setSplitPercent(50)}
                 onKeyDown={(e) => {
@@ -2210,9 +2283,16 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                     setSplitPercent((p) => Math.min(70, p + 5));
                   }
                 }}
-                className="hidden md:flex w-1.5 shrink-0 bg-[var(--desk)] hover:bg-[var(--accent)]/40 focus-visible:bg-[var(--accent)] border-x border-[var(--line)] cursor-col-resize items-center justify-center transition-colors outline-none"
+                className="group hidden md:flex w-2.5 shrink-0 bg-[var(--desk)] hover:bg-[var(--accent-soft)] focus-visible:bg-[var(--accent-soft)] border-x border-[var(--line)] hover:border-[var(--accent)]/50 cursor-col-resize select-none items-center justify-center transition-colors outline-none"
               >
-                <span className="w-0.5 h-8 rounded-full bg-[var(--line-2)]" aria-hidden="true" />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none flex flex-col items-center justify-center gap-1 py-2 px-0.5 rounded-full"
+                >
+                  <span className="w-1 h-1 rounded-full bg-[var(--text-3)]/70 group-hover:bg-[var(--accent)] group-focus-visible:bg-[var(--accent)] transition-colors" />
+                  <span className="w-1 h-1 rounded-full bg-[var(--text-3)]/70 group-hover:bg-[var(--accent)] group-focus-visible:bg-[var(--accent)] transition-colors" />
+                  <span className="w-1 h-1 rounded-full bg-[var(--text-3)]/70 group-hover:bg-[var(--accent)] group-focus-visible:bg-[var(--accent)] transition-colors" />
+                </span>
               </div>
             )}
 

@@ -79,20 +79,59 @@ export interface SelectionRequest {
   items: RequestEquipmentItem[];
 }
 
+export type CalcModeType = 'quick' | 'project' | 'linked';
+
+export interface CalcRevisionSnapshot {
+  revision: number;
+  savedAt: string; // ISO 8601
+  savedBy: string;
+  state: import('./domain').CalcState;
+  summary: string;
+  airflowM3h: number;
+  estimatedPressurePa?: number;
+  thermalPowerKw?: number;
+  inputs?: import('./domain').CalcField[];
+  tableRows?: Record<string, string | number>[];
+}
+
 export interface SavedCalculation {
   id: string;
   title: string;
   kind: 'duct' | 'heater' | 'room';
+  program?: import('./domain').CalcProgram;
   projectId: string;
+  systemTag?: string;
   createdAt: string; // ISO 8601
+  updatedAt?: string; // ISO 8601
+  createdBy?: string;
+  revision?: number;
+  state?: import('./domain').CalcState;
+  mode?: CalcModeType;
+  preliminary?: boolean;
   airflowM3h: number;
   estimatedPressurePa?: number;
   thermalPowerKw?: number;
   summary: string;
   details: Record<string, string>;
+  inputs?: import('./domain').CalcField[];
+  tableRows?: Record<string, string | number>[];
+  feeds?: {
+    kind: 'system' | 'room' | 'calc' | 'requirement' | 'request' | 'document';
+    refId: string;
+    label: string;
+    key: string;
+    revision: number;
+  }[];
+  revisions?: CalcRevisionSnapshot[];
   /** Set when linked project parameters (climate, rooms, systems, rules) changed. */
   stale?: boolean;
   staleReason?: string;
+  staleReasons?: {
+    field: string;
+    from: string;
+    to: string;
+    source: import('./domain').FieldSource;
+  }[];
 }
 
 export interface HvacProject {

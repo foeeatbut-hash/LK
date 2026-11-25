@@ -330,8 +330,17 @@ export const ProjectSettingsSection: React.FC<ProjectSettingsSectionProps> = ({
   const manualClimateFields = new Set(draftSettings.climate.manualFields ?? []);
   const otherOrgs = organizations.filter((o) => !o.isVeza && o.id !== project.orgId);
 
+  const isProjectArchived = Boolean(draftProject.archived);
+
+  const handleToggleHeaderArchive = async () => {
+    const nextArchived = !isProjectArchived;
+    setDraftProject((prev) => (prev ? { ...prev, archived: nextArchived } : prev));
+    await onArchiveProject(project.id, nextArchived);
+    showSaved(nextArchived ? 'Проект перемещён в архив' : 'Проект восстановлен из архива');
+  };
+
   return (
-    <div className="space-y-4">
+    <div className="@container space-y-4">
       {/* Top project header strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--line)]">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -341,17 +350,28 @@ export const ProjectSettingsSection: React.FC<ProjectSettingsSectionProps> = ({
             aria-hidden="true"
           />
           <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-[var(--text)] truncate">
-              Настройки · {draftProject.shortName || draftProject.name}
-            </h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold text-[var(--text)] truncate">
+                Настройки · {draftProject.shortName || draftProject.name}
+              </h3>
+              {isProjectArchived && (
+                <span
+                  data-testid="project-archived-badge"
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--amber-soft)] text-[var(--amber-text)] text-[11px] font-medium"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--amber)]" aria-hidden="true" />
+                  В архиве
+                </span>
+              )}
+            </div>
             <p className="text-xs text-[var(--text-2)] truncate">
               {draftProject.code || 'Без шифра'} · {draftProject.city} · {draftProject.stage}
-              {draftProject.archived ? ' · В архиве' : ''}
+              {isProjectArchived ? ' · В архиве' : ''}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {savedNotice && (
             <span
               role="status"
@@ -361,6 +381,27 @@ export const ProjectSettingsSection: React.FC<ProjectSettingsSectionProps> = ({
               {savedNotice}
             </span>
           )}
+          {canArchive && (
+            <button
+              type="button"
+              data-testid="project-settings-archive-btn"
+              onClick={() => {
+                void handleToggleHeaderArchive();
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors cursor-pointer ${
+                isProjectArchived
+                  ? 'bg-[var(--amber-soft)] border-[var(--amber)]/40 text-[var(--amber-text)] hover:bg-[var(--amber-soft)]/80'
+                  : 'bg-[var(--surface)] border-[var(--line-2)] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--hover)]'
+              }`}
+            >
+              {isProjectArchived ? (
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <Archive className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{isProjectArchived ? 'Восстановить' : 'Архивировать'}</span>
+            </button>
+          )}
           {!canEdit && (
             <span className="text-[11px] text-[var(--text-3)]">
               Только чтение для текущей роли
@@ -369,12 +410,36 @@ export const ProjectSettingsSection: React.FC<ProjectSettingsSectionProps> = ({
         </div>
       </div>
 
+      {isProjectArchived && (
+        <div
+          role="status"
+          data-testid="project-archived-banner"
+          className="px-3.5 py-2 rounded-lg bg-[var(--amber-soft)] border border-[var(--amber)]/30 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--amber-text)]"
+        >
+          <span className="inline-flex items-center gap-2 font-medium">
+            <Archive className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            Проект находится в архиве и скрыт из списка активных объектов.
+          </span>
+          {canArchive && (
+            <button
+              type="button"
+              onClick={() => {
+                void handleToggleHeaderArchive();
+              }}
+              className="text-xs font-semibold underline hover:opacity-80 cursor-pointer"
+            >
+              Вернуть в работу
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Main layout: Left group nav + Right panel */}
-      <div className="grid grid-cols-1 md:grid-cols-[210px_minmax(0,1fr)] gap-4 items-start">
+      <div className="grid grid-cols-1 @[760px]:grid-cols-[210px_minmax(0,1fr)] gap-4 items-start">
         {/* Left Navigation */}
         <nav
           aria-label="Группы настроек проекта"
-          className="flex md:flex-col gap-1 overflow-x-auto md:overflow-visible pb-1 md:pb-0 md:sticky md:top-2"
+          className="flex @[760px]:flex-col gap-1 overflow-x-auto @[760px]:overflow-visible pb-1 @[760px]:pb-0 @[760px]:sticky @[760px]:top-2"
         >
           {GROUPS.map((g) => {
             const Icon = g.icon;
@@ -413,7 +478,7 @@ export const ProjectSettingsSection: React.FC<ProjectSettingsSectionProps> = ({
         </nav>
 
         {/* Right Panel */}
-        <div className="min-w-0 bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4 sm:p-5 space-y-5">
+        <div className="min-w-0 @container bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4 sm:p-5 space-y-5">
           {/* 1. ОСНОВНОЕ */}
           {activeGroup === 'general' && (
             <div className="space-y-4">
@@ -666,13 +731,13 @@ export const ProjectSettingsSection: React.FC<ProjectSettingsSectionProps> = ({
                 ].map((row) => (
                   <div
                     key={row.label}
-                    className="py-3 grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)] gap-2 lg:gap-4 items-center"
+                    className="py-3 grid grid-cols-1 @[540px]:grid-cols-[200px_minmax(0,1fr)] gap-2 @[540px]:gap-4 items-center"
                   >
                     <div>
                       <p className="text-xs font-medium text-[var(--text)]">{row.label}</p>
                       <p className="text-[11px] text-[var(--text-3)]">{row.hint}</p>
                     </div>
-                    <div>{row.control}</div>
+                    <div className="min-w-0">{row.control}</div>
                   </div>
                 ))}
               </div>
