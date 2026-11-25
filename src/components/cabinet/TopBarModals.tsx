@@ -289,7 +289,12 @@ export const ProjectMenuPopover: React.FC<ProjectMenuPopoverProps> = ({
                     <>
                       <span aria-hidden="true">·</span>
                       <span className="text-[var(--accent-text)] font-medium">
-                        {currentMetrics!.unread} новых сообщ.
+                        {pluralRu(
+                          currentMetrics!.unread,
+                          'новое сообщ.',
+                          'новых сообщ.',
+                          'новых сообщ.',
+                        )}
                       </span>
                     </>
                   )}
@@ -309,7 +314,7 @@ export const ProjectMenuPopover: React.FC<ProjectMenuPopoverProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  onOpenProjectSection('projects', menu.current!.id);
+                  onOpenProjectSection('project_settings', menu.current!.id);
                   onClose();
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[var(--text)] bg-[var(--surface)] hover:bg-[var(--hover)] border border-[var(--line-2)] rounded-md cursor-pointer"

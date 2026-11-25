@@ -30,6 +30,11 @@ export interface FieldValue {
   unit: string;
   source: FieldSource;
   manualOverride?: boolean;
+  /** Original calculated value/source preserved when user manually overrides a calc-fed field (§2.1). */
+  divergedFrom?: {
+    value: number;
+    source: FieldSource;
+  };
 }
 
 export type UserRole =
@@ -151,9 +156,12 @@ export interface ProjectSettings {
     winterC: number;
     summerA: { t: number; i: number };
     summerB: { t: number; i: number };
+    humidityPct?: number;
+    windSpeedMs?: number;
     pressureKPa: number;
     altitudeM: number;
     source: 'СП 131' | 'вручную';
+    manualFields?: string[];
   };
   indoor: Record<
     string,
@@ -169,15 +177,36 @@ export interface ProjectSettings {
   >;
   rules: {
     key: string;
+    label?: string;
     value: number;
     unit: string;
     setBy: string;
     at: string;
   }[];
   milestones: {
+    id?: string;
     title: string;
     date: string; // ISO date YYYY-MM-DD
+    remindDaysBefore?: number;
   }[];
+  documents?: {
+    docCode: string;
+    stampTitle: string;
+    exportFormats: string[];
+    bimProfile: string;
+  };
+  vezaContact?: {
+    managerName: string;
+    engineers: { section: EngineeringSection; name: string }[];
+    slaHours: number;
+    crm1cDealId?: string;
+  };
+  notifications?: {
+    cabinet: boolean;
+    email: boolean;
+    telegram: boolean;
+    mode: 'instant' | 'digest';
+  };
   color: string;
 }
 

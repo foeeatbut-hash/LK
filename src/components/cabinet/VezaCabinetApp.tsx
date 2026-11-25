@@ -18,6 +18,7 @@ import {
   Moon,
   RefreshCw,
   Search,
+  Settings2,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -27,9 +28,11 @@ import {
 } from 'lucide-react';
 import {
   ApiError,
+  archiveProject,
   can,
-  createProject,
+  createProjectWithData,
   createRequestDraft,
+  deleteProject,
   deleteRequest,
   dismissNotification,
   fetchCabinetBootstrap,
@@ -37,9 +40,13 @@ import {
   markNotificationRead,
   markThreadRead,
   saveCalculation,
+  saveProjectRooms,
+  saveProjectSystems,
   sendMessage,
   signOut,
   switchCurrentUser,
+  transferProjectOrganization,
+  updateProject,
   updateRequest,
   type CabinetBootstrapData,
 } from '../../api';
@@ -48,7 +55,9 @@ import type {
   ChatAttachment,
   EquipmentCategory,
   HvacProject,
+  HvacSystem,
   RequestEquipmentItem,
+  Room,
   SavedCalculation,
   SelectionRequest,
   ThemeMode,
@@ -56,6 +65,7 @@ import type {
   WorkspaceSection,
 } from '../../types/hvac';
 import type { CabinetNotificationItem } from '../../utils/notifications';
+import type { CalcImpactGroup } from '../../utils/projectData';
 import {
   buildUrlWithProject,
   createWorkspaceTab,
@@ -76,10 +86,18 @@ import { CalculationsSection } from '../sections/CalculationsSection';
 import { CommunicationSection } from '../sections/CommunicationSection';
 import { InvitesSection } from '../sections/InvitesSection';
 import { ProfileSection } from '../sections/ProfileSection';
+import {
+  ProjectSettingsSection,
+  type ProjectSettingsGroupId,
+} from '../sections/ProjectSettingsSection';
 import { ProjectsSection } from '../sections/ProjectsSection';
 import { RequestsSection } from '../sections/RequestsSection';
 import { SelectionSection } from '../sections/SelectionSection';
 import { SummarySection } from '../sections/SummarySection';
+import {
+  NewProjectWizardModal,
+  type NewProjectWizardResult,
+} from './NewProjectWizardModal';
 import { SectionDropdownMenu, type DropdownSectionId } from './SectionDropdownMenu';
 import {
   GlobalSearchModal,
@@ -164,6 +182,13 @@ const EXTRA_SECTIONS: SectionMeta[] = [
     shortLabel: 'Сообщения',
     icon: MessageSquare,
     companion: 'requests',
+  },
+  {
+    id: 'project_settings',
+    label: 'Настройки проекта',
+    shortLabel: 'Настройки',
+    icon: Settings2,
+    companion: 'calculations',
   },
   {
     id: 'profile',
@@ -302,6 +327,9 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [newProjectWizardOpen, setNewProjectWizardOpen] = useState(false);
+  const [settingsInitialGroup, setSettingsInitialGroup] =
+    useState<ProjectSettingsGroupId>('general');
 
   const bellBtnRef = useRef<HTMLButtonElement | null>(null);
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
@@ -316,6 +344,7 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
     setProjectMenuOpen(false);
     setProfileMenuOpen(false);
     setMobileNavOpen(false);
+    setNewProjectWizardOpen(false);
   }, []);
 
   // Persist pinned projects
@@ -674,15 +703,106 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
     }
   }, [onSignedOut]);
 
-  const handleCreateProject = async (project: Omit<HvacProject, 'id'>) => {
+  const handleCreateProjectFromWizard = async (result: NewProjectWizardResult) => {
     setActionError(null);
     try {
-      const created = await createProject(project);
+      const created = await createProjectWithData(result);
       selectCurrentProject(created.id);
+      await reloadCabinet(true);
+      navigateToSection('summary', { projectId: created.id });
+    } catch (err) {
+      showActionError(err);
+      throw err;
+    }
+  };
+
+  const handleUpdateProjectSettings = async (
+    projectId: string,
+    patch: Partial<Omit<HvacProject, 'id'>>,
+    options?: { impactGroup?: CalcImpactGroup; staleReason?: string },
+  ) => {
+    setActionError(null);
+    try {
+      await updateProject(projectId, patch, options);
       await reloadCabinet(true);
     } catch (err) {
       showActionError(err);
     }
+  };
+
+  const handleSaveProjectRooms = async (
+    projectId: string,
+    rooms: Room[],
+    staleReason: string,
+  ) => {
+    setActionError(null);
+    try {
+      await saveProjectRooms(projectId, rooms, { staleReason });
+      await reloadCabinet(true);
+    } catch (err) {
+      showActionError(err);
+    }
+  };
+
+  const handleSaveProjectSystems = async (
+    projectId: string,
+    systems: HvacSystem[],
+    staleReason: string,
+  ) => {
+    setActionError(null);
+    try {
+      await saveProjectSystems(projectId, systems, { staleReason });
+      await reloadCabinet(true);
+    } catch (err) {
+      showActionError(err);
+    }
+  };
+
+  const handleArchiveProject = async (projectId: string, archived: boolean) => {
+    setActionError(null);
+    try {
+      await archiveProject(projectId, archived);
+      await reloadCabinet(true);
+    } catch (err) {
+      showActionError(err);
+    }
+  };
+
+  const handleTransferProject = async (projectId: string, targetOrgId: string) => {
+    setActionError(null);
+    try {
+      await transferProjectOrganization(projectId, targetOrgId);
+      await reloadCabinet(true);
+    } catch (err) {
+      showActionError(err);
+    }
+  };
+
+  const handleDeleteProject = async (projectId: string) => {
+    setActionError(null);
+    try {
+      await deleteProject(projectId);
+      const remaining = (data?.projects ?? []).filter((p) => p.id !== projectId);
+      const fallbackId = remaining[0]?.id ?? null;
+      selectCurrentProject(fallbackId);
+      setOpenTabs((prev) => {
+        const filtered = prev.filter((t) => t.projectId !== projectId);
+        return filtered.length > 0 ? filtered : [createWorkspaceTab('projects', fallbackId)];
+      });
+      await reloadCabinet(true);
+      navigateToSection('projects', { projectId: fallbackId });
+    } catch (err) {
+      showActionError(err);
+    }
+  };
+
+  const openProjectSettingsFor = (
+    projectId: string,
+    group: ProjectSettingsGroupId = 'general',
+  ) => {
+    setSettingsInitialGroup(group);
+    selectCurrentProject(projectId);
+    navigateToSection('project_settings', { projectId });
   };
 
   const handleSaveCalculation = async (
@@ -945,13 +1065,19 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
           <ProjectsSection
             projects={data.projects}
             activeProjectId={activeProjectId}
+            rooms={data.rooms}
+            systems={data.systems}
             requests={data.requests}
             calculations={data.calculations}
             canCreate={canCreateProj}
             onSelectActiveProject={(projId) => selectCurrentProject(projId)}
-            onCreateProject={(p) => {
-              void handleCreateProject(p);
+            onOpenNewProjectWizard={() => {
+              closeAllChrome();
+              setNewProjectWizardOpen(true);
             }}
+            onOpenProjectSettings={(projId, group) =>
+              openProjectSettingsFor(projId, group ?? 'general')
+            }
             onOpenProjectRequests={(projId) => {
               selectCurrentProject(projId);
               setActiveRequestId(null);
@@ -963,6 +1089,33 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
             }}
           />
         );
+
+      case 'project_settings': {
+        const settingsProject = tabProject ?? activeProject ?? data.projects[0] ?? null;
+        return (
+          <ProjectSettingsSection
+            project={settingsProject}
+            rooms={data.rooms}
+            systems={data.systems}
+            calculations={data.calculations}
+            users={data.users}
+            organizations={data.organizations}
+            currentUser={data.currentUser}
+            canEdit={can(data.currentUser, 'project:edit', settingsProject ?? undefined)}
+            canArchive={can(data.currentUser, 'project:archive', settingsProject ?? undefined)}
+            canDelete={can(data.currentUser, 'project:delete', settingsProject ?? undefined)}
+            canSee1C={can(data.currentUser, 'crm_1c:read')}
+            initialGroup={settingsInitialGroup}
+            onSaveProject={handleUpdateProjectSettings}
+            onSaveRooms={handleSaveProjectRooms}
+            onSaveSystems={handleSaveProjectSystems}
+            onArchiveProject={handleArchiveProject}
+            onTransferProject={handleTransferProject}
+            onDeleteProject={handleDeleteProject}
+            onOpenInvites={() => navigateToSection('invites')}
+          />
+        );
+      }
 
       case 'calculations':
         return (
@@ -1261,6 +1414,10 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                       onClose={() => setOpenDropdown(null)}
                       onOpenSection={navigateToSection}
                       onSelectProject={selectCurrentProject}
+                      onOpenNewProjectWizard={() => {
+                        closeAllChrome();
+                        setNewProjectWizardOpen(true);
+                      }}
                       onCreateDraft={() => {
                         void handleCreateDraft(activeProjectId ?? undefined);
                       }}
@@ -1566,10 +1723,16 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                 onClose={() => setProjectMenuOpen(false)}
                 onSelectProject={selectCurrentProject}
                 onTogglePin={handleTogglePinProject}
-                onOpenProjectSection={(sec, projId) =>
-                  navigateToSection(sec, { projectId: projId })
-                }
-                onOpenNewProject={() => navigateToSection('projects')}
+                onOpenProjectSection={(sec, projId) => {
+                  if (sec === 'project_settings') {
+                    setSettingsInitialGroup('general');
+                  }
+                  navigateToSection(sec, { projectId: projId });
+                }}
+                onOpenNewProject={() => {
+                  closeAllChrome();
+                  setNewProjectWizardOpen(true);
+                }}
               />
 
               {/* Profile, Theme & Role Switcher Dropdown */}
@@ -2167,6 +2330,16 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
             setActiveRequestId(null);
             navigateToSection('requests');
           }}
+        />
+      )}
+      {/* 3-Step New Project Wizard (§1.4) */}
+      {data && (
+        <NewProjectWizardModal
+          open={newProjectWizardOpen}
+          currentUser={data.currentUser}
+          colleagues={data.users}
+          onClose={() => setNewProjectWizardOpen(false)}
+          onComplete={handleCreateProjectFromWizard}
         />
       )}
     </div>

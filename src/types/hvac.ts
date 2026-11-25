@@ -5,12 +5,20 @@ export type AppView = 'portal' | 'auth' | 'account';
 export type WorkspaceSection =
   | 'summary'
   | 'projects'
+  | 'project_settings'
   | 'calculations'
   | 'selection'
   | 'requests'
   | 'communication'
   | 'profile'
   | 'invites';
+
+export type BuildingType =
+  | 'Общественное / офисы'
+  | 'Жилое'
+  | 'Производственное / склад'
+  | 'Медицинское'
+  | 'Образование / спорт';
 
 export type LayoutVariant = 'split' | 'focus-drawer' | 'single';
 
@@ -82,6 +90,9 @@ export interface SavedCalculation {
   thermalPowerKw?: number;
   summary: string;
   details: Record<string, string>;
+  /** Set when linked project parameters (climate, rooms, systems, rules) changed. */
+  stale?: boolean;
+  staleReason?: string;
 }
 
 export interface HvacProject {
@@ -94,12 +105,20 @@ export interface HvacProject {
   ownerUserId?: string;
   invitedUserIds?: string[];
   city: string;
+  address?: string;
+  buildingType?: BuildingType;
+  floors?: number;
   stage: 'Стадия П' | 'Стадия РД' | 'Тендер' | 'Реконструкция';
+  customer?: string;
+  generalDesigner?: string;
+  gip?: string;
   winterDesignTempC: number;
   deadline: string; // ISO date or display date
   curatorName: string;
   systemsSummary: string[];
   description: string;
+  archived?: boolean;
+  settings?: import('./domain').ProjectSettings;
 }
 
 export interface ChatAttachment {

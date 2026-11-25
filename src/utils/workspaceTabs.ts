@@ -18,6 +18,7 @@ export interface WorkspaceTab {
 const PROJECT_SCOPED_SECTIONS = new Set<WorkspaceSection>([
   'summary',
   'projects',
+  'project_settings',
   'calculations',
   'selection',
   'requests',

@@ -812,9 +812,20 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                     className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[var(--hover)] transition-colors"
                   >
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[var(--text)] truncate">
-                        {calc.title}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-semibold text-[var(--text)] truncate">
+                          {calc.title}
+                        </p>
+                        {calc.stale && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--amber-text)]">
+                            <span
+                              className="w-1.5 h-1.5 rounded-full bg-[var(--amber)]"
+                              aria-hidden="true"
+                            />
+                            устарел
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs text-[var(--text-3)] mt-0.5">
                         {proj?.name ?? 'Без проекта'} ·{' '}
                         <span className="font-mono-tech">
@@ -824,6 +835,11 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                       <p className="text-xs font-mono-tech text-[var(--text-2)] mt-1">
                         L = {calc.airflowM3h.toLocaleString('ru-RU')} м³/ч · {calc.summary}
                       </p>
+                      {calc.stale && calc.staleReason && (
+                        <p className="text-[11px] text-[var(--amber-text)] mt-1">
+                          Причина: {calc.staleReason}
+                        </p>
+                      )}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       {canWrite && (

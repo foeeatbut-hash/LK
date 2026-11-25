@@ -23,6 +23,11 @@ import {
   type RawCabinetMessageSnapshot,
   type RawCabinetRequestSnapshot,
 } from '../utils/notifications';
+import {
+  buildDefaultProjectSettings,
+  detectAffectedCalculations,
+  type CalcImpactGroup,
+} from '../utils/projectData';
 import { ApiError, runMockRequest } from './client';
 import { eventLog } from './events';
 import { getDb, resetMockDb } from './mockDb';
@@ -389,8 +394,21 @@ export async function fetchPortalCounts(
   });
 }
 
+export interface CreateProjectWizardInput {
+  project: Omit<HvacProject, 'id'>;
+  rooms?: Omit<Room, 'id' | 'projectId'>[];
+  systems?: Omit<HvacSystem, 'id' | 'projectId'>[];
+}
+
 export async function createProject(
   input: Omit<HvacProject, 'id'>,
+  actor?: UserProfile,
+): Promise<HvacProject> {
+  return createProjectWithData({ project: input }, actor);
+}
+
+export async function createProjectWithData(
+  input: CreateProjectWizardInput,
   actor?: UserProfile,
 ): Promise<HvacProject> {
   return runMockRequest('создание проекта', () => {
@@ -400,19 +418,68 @@ export async function createProject(
       throw new ApiError('FORBIDDEN', 'У вашей роли нет прав на создание проектов.');
     }
 
+    const pInput = input.project;
     const id = `proj-${Date.now()}`;
-    const shortName = input.shortName || input.name.slice(0, 26);
+    const shortName = pInput.shortName?.trim() || pInput.name.trim().slice(0, 28);
+    const code = pInput.code?.trim() || `2026-ОВ-${String(db.projects.length + 120)}`;
+    const color = pInput.color || '#2B7A34';
+    const settings =
+      pInput.settings ??
+      buildDefaultProjectSettings({
+        city: pInput.city,
+        buildingType: pInput.buildingType,
+        color,
+        deadline: pInput.deadline,
+        code,
+        stage: pInput.stage,
+        actorName: user.name,
+        atIso: new Date().toISOString(),
+        winterOverrideC: pInput.winterDesignTempC,
+      });
+
+    const createdSystems: HvacSystem[] = (input.systems ?? []).map((s, idx) => ({
+      ...s,
+      id: `sys-${Date.now()}-${idx}`,
+      projectId: id,
+    }));
+
+    const createdRooms: Room[] = (input.rooms ?? []).map((r, idx) => ({
+      ...r,
+      id: `room-${Date.now()}-${idx}`,
+      projectId: id,
+    }));
+
+    const systemsSummary =
+      createdSystems.length > 0
+        ? createdSystems.map((s) =>
+            s.airflowM3h ? `${s.tag} (${s.airflowM3h.value} ${s.airflowM3h.unit})` : s.tag,
+          )
+        : pInput.systemsSummary.length > 0
+          ? pInput.systemsSummary
+          : ['П1 (проектируется)'];
+
     const created: HvacProject = {
-      ...input,
+      ...pInput,
       id,
       shortName,
-      code: input.code || `2026-ОВ-${String(db.projects.length + 120)}`,
-      color: input.color || '#2B7A34',
-      orgId: input.orgId || user.orgId,
-      ownerUserId: input.ownerUserId || user.id,
-      invitedUserIds: input.invitedUserIds ?? [],
+      code,
+      color,
+      winterDesignTempC: settings.climate.winterC,
+      orgId: pInput.orgId || user.orgId,
+      ownerUserId: pInput.ownerUserId || user.id,
+      invitedUserIds: pInput.invitedUserIds ?? [],
+      systemsSummary,
+      archived: false,
+      settings,
     };
+
     db.projects.unshift(created);
+    if (createdRooms.length > 0) {
+      db.rooms.push(...createdRooms);
+    }
+    if (createdSystems.length > 0) {
+      db.systems.push(...createdSystems);
+    }
 
     eventLog.record({
       actor: user,
@@ -420,13 +487,315 @@ export async function createProject(
       entityKind: 'project',
       entityId: created.id,
       action: 'project.created',
-      summary: `Создан проект «${created.name}» (${created.city}, ${created.stage})`,
-      after: { name: created.name, stage: created.stage, city: created.city },
+      summary: `Создан проект «${created.name}» (${created.city}, ${created.stage})${
+        createdRooms.length || createdSystems.length
+          ? ` · импортировано: ${createdRooms.length} пом., ${createdSystems.length} сист.`
+          : ''
+      }`,
+      after: {
+        name: created.name,
+        stage: created.stage,
+        city: created.city,
+        roomsCount: createdRooms.length,
+        systemsCount: createdSystems.length,
+      },
       visibility: 'all',
       resolutionLevel: 'self',
     });
 
     return clone(created);
+  });
+}
+
+function markProjectCalculationsStale(
+  projectId: string,
+  impactGroup: CalcImpactGroup,
+  staleReason: string,
+): string[] {
+  const db = getDb();
+  const projectCalcs = db.calculations.filter((c) => c.projectId === projectId);
+  const affected = detectAffectedCalculations(projectCalcs, impactGroup);
+  const affectedIds: string[] = [];
+  for (const calc of affected) {
+    calc.stale = true;
+    calc.staleReason = staleReason;
+    affectedIds.push(calc.id);
+  }
+  return affectedIds;
+}
+
+export async function updateProject(
+  projectId: string,
+  patch: Partial<Omit<HvacProject, 'id'>>,
+  options?: { impactGroup?: CalcImpactGroup; staleReason?: string },
+  actor?: UserProfile,
+): Promise<{ project: HvacProject; staleCalculationIds: string[] }> {
+  return runMockRequest('обновление настроек проекта', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const idx = db.projects.findIndex((p) => p.id === projectId);
+    if (idx === -1) {
+      throw new ApiError('NOT_FOUND', `Проект ${projectId} не найден.`);
+    }
+    const prev = db.projects[idx];
+    if (!can(user, 'project:edit', prev)) {
+      throw new ApiError('FORBIDDEN', 'У вашей роли нет прав на изменение настроек проекта.');
+    }
+
+    const next: HvacProject = {
+      ...prev,
+      ...patch,
+      id: prev.id,
+      winterDesignTempC:
+        patch.settings?.climate.winterC ??
+        patch.winterDesignTempC ??
+        prev.winterDesignTempC,
+      color: patch.color ?? patch.settings?.color ?? prev.color,
+    };
+
+    db.projects[idx] = next;
+
+    const staleCalculationIds =
+      options?.impactGroup && options.staleReason
+        ? markProjectCalculationsStale(projectId, options.impactGroup, options.staleReason)
+        : [];
+
+    eventLog.record({
+      actor: user,
+      projectId: next.id,
+      entityKind: 'project',
+      entityId: next.id,
+      action: options?.impactGroup ? `project.settings.${options.impactGroup}` : 'project.updated',
+      summary: options?.staleReason
+        ? `Настройки «${next.shortName || next.name}»: ${options.staleReason}${
+            staleCalculationIds.length > 0
+              ? ` (устарело расчётов: ${staleCalculationIds.length})`
+              : ''
+          }`
+        : `Обновлены настройки проекта «${next.shortName || next.name}»`,
+      before: {
+        name: prev.name,
+        city: prev.city,
+        stage: prev.stage,
+        winterDesignTempC: prev.winterDesignTempC,
+      },
+      after: {
+        name: next.name,
+        city: next.city,
+        stage: next.stage,
+        winterDesignTempC: next.winterDesignTempC,
+        staleCount: staleCalculationIds.length,
+      },
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+
+    return { project: clone(next), staleCalculationIds };
+  });
+}
+
+export async function saveProjectRooms(
+  projectId: string,
+  rooms: Room[],
+  options?: { staleReason?: string },
+  actor?: UserProfile,
+): Promise<{ rooms: Room[]; staleCalculationIds: string[] }> {
+  return runMockRequest('сохранение таблицы помещений', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const proj = findProject(projectId);
+    if (!proj) {
+      throw new ApiError('NOT_FOUND', `Проект ${projectId} не найден.`);
+    }
+    if (!can(user, 'project:edit', proj)) {
+      throw new ApiError('FORBIDDEN', 'Нет прав на редактирование помещений проекта.');
+    }
+
+    const normalized = rooms.map((r) => ({ ...r, projectId }));
+    const prevCount = db.rooms.filter((r) => r.projectId === projectId).length;
+    db.rooms = [...db.rooms.filter((r) => r.projectId !== projectId), ...normalized];
+
+    const staleReason = options?.staleReason ?? `Изменена экспликация помещений (${normalized.length} шт.)`;
+    const staleCalculationIds = markProjectCalculationsStale(projectId, 'rooms', staleReason);
+
+    eventLog.record({
+      actor: user,
+      projectId,
+      entityKind: 'room',
+      entityId: projectId,
+      action: 'rooms.updated',
+      summary: `${proj.shortName || proj.name}: обновлены помещения (${prevCount} → ${normalized.length})`,
+      before: { count: prevCount },
+      after: { count: normalized.length, staleCount: staleCalculationIds.length },
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+
+    return { rooms: clone(normalized), staleCalculationIds };
+  });
+}
+
+export async function saveProjectSystems(
+  projectId: string,
+  systems: HvacSystem[],
+  options?: { staleReason?: string },
+  actor?: UserProfile,
+): Promise<{ systems: HvacSystem[]; staleCalculationIds: string[] }> {
+  return runMockRequest('сохранение таблицы систем', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const proj = findProject(projectId);
+    if (!proj) {
+      throw new ApiError('NOT_FOUND', `Проект ${projectId} не найден.`);
+    }
+    if (!can(user, 'project:edit', proj)) {
+      throw new ApiError('FORBIDDEN', 'Нет прав на редактирование систем проекта.');
+    }
+
+    const normalized = systems.map((s) => ({ ...s, projectId }));
+    const prevCount = db.systems.filter((s) => s.projectId === projectId).length;
+    db.systems = [...db.systems.filter((s) => s.projectId !== projectId), ...normalized];
+
+    if (normalized.length > 0) {
+      proj.systemsSummary = normalized.map((s) =>
+        s.airflowM3h ? `${s.tag} (${s.airflowM3h.value} ${s.airflowM3h.unit})` : s.tag,
+      );
+    }
+
+    const staleReason = options?.staleReason ?? `Изменена таблица систем (${normalized.length} шт.)`;
+    const staleCalculationIds = markProjectCalculationsStale(projectId, 'systems', staleReason);
+
+    eventLog.record({
+      actor: user,
+      projectId,
+      entityKind: 'system',
+      entityId: projectId,
+      action: 'systems.updated',
+      summary: `${proj.shortName || proj.name}: обновлены системы (${prevCount} → ${normalized.length})`,
+      before: { count: prevCount },
+      after: { count: normalized.length, staleCount: staleCalculationIds.length },
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+
+    return { systems: clone(normalized), staleCalculationIds };
+  });
+}
+
+export async function archiveProject(
+  projectId: string,
+  archived: boolean,
+  actor?: UserProfile,
+): Promise<HvacProject> {
+  return runMockRequest(archived ? 'архивирование проекта' : 'восстановление проекта', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const proj = findProject(projectId);
+    if (!proj) {
+      throw new ApiError('NOT_FOUND', `Проект ${projectId} не найден.`);
+    }
+    if (!can(user, 'project:archive', proj)) {
+      throw new ApiError('FORBIDDEN', 'Архивировать проект может только владелец или администратор.');
+    }
+
+    proj.archived = archived;
+
+    eventLog.record({
+      actor: user,
+      projectId: proj.id,
+      entityKind: 'project',
+      entityId: proj.id,
+      action: archived ? 'project.archived' : 'project.restored',
+      summary: archived
+        ? `Проект «${proj.shortName || proj.name}» перенесён в архив`
+        : `Проект «${proj.shortName || proj.name}» восстановлен из архива`,
+      after: { archived },
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+
+    return clone(proj);
+  });
+}
+
+export async function transferProjectOrganization(
+  projectId: string,
+  targetOrgId: string,
+  actor?: UserProfile,
+): Promise<HvacProject> {
+  return runMockRequest('передача проекта организации', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const proj = findProject(projectId);
+    if (!proj) {
+      throw new ApiError('NOT_FOUND', `Проект ${projectId} не найден.`);
+    }
+    if (!can(user, 'project:archive', proj)) {
+      throw new ApiError('FORBIDDEN', 'Передать проект в другую организацию может только владелец или администратор.');
+    }
+    const targetOrg = db.organizations.find((o) => o.id === targetOrgId);
+    if (!targetOrg) {
+      throw new ApiError('NOT_FOUND', 'Целевая организация не найдена.');
+    }
+
+    const prevOrgId = proj.orgId;
+    proj.orgId = targetOrg.id;
+    // Keep previous owner invited so they don't lose visibility unexpectedly
+    if (prevOrgId !== targetOrg.id && user.id && !proj.invitedUserIds?.includes(user.id)) {
+      proj.invitedUserIds = [...(proj.invitedUserIds ?? []), user.id];
+    }
+
+    eventLog.record({
+      actor: user,
+      projectId: proj.id,
+      entityKind: 'project',
+      entityId: proj.id,
+      action: 'project.transferred',
+      summary: `Проект «${proj.shortName || proj.name}» передан в организацию ${targetOrg.name}`,
+      before: { orgId: prevOrgId },
+      after: { orgId: targetOrg.id },
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+
+    return clone(proj);
+  });
+}
+
+export async function deleteProject(
+  projectId: string,
+  actor?: UserProfile,
+): Promise<void> {
+  return runMockRequest('удаление проекта', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const idx = db.projects.findIndex((p) => p.id === projectId);
+    if (idx === -1) {
+      throw new ApiError('NOT_FOUND', `Проект ${projectId} не найден.`);
+    }
+    const proj = db.projects[idx];
+    if (!can(user, 'project:delete', proj)) {
+      throw new ApiError('FORBIDDEN', 'Удалить проект может только владелец или администратор.');
+    }
+
+    db.projects.splice(idx, 1);
+    db.rooms = db.rooms.filter((r) => r.projectId !== projectId);
+    db.systems = db.systems.filter((s) => s.projectId !== projectId);
+    db.calculations = db.calculations.filter((c) => c.projectId !== projectId);
+    db.requests = db.requests.filter((r) => r.projectId !== projectId);
+    db.threads = db.threads.filter((t) => t.projectId !== projectId);
+
+    eventLog.record({
+      actor: user,
+      projectId: proj.id,
+      entityKind: 'project',
+      entityId: proj.id,
+      action: 'project.deleted',
+      summary: `Удалён проект «${proj.name}» (${proj.code || proj.city})`,
+      before: { id: proj.id, name: proj.name },
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
   });
 }
 

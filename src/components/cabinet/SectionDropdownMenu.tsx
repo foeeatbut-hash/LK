@@ -7,6 +7,7 @@ import {
   FilePenLine,
   FolderKanban,
   Plus,
+  Settings2,
   SlidersHorizontal,
 } from 'lucide-react';
 import type {
@@ -30,6 +31,7 @@ interface SectionDropdownMenuProps {
   onClose: () => void;
   onOpenSection: (section: WorkspaceSection, options?: { beside?: boolean; projectId?: string | null }) => void;
   onSelectProject: (projectId: string | null) => void;
+  onOpenNewProjectWizard: () => void;
   onCreateDraft: () => void;
   onOpenRequest: (requestId: string, projectId: string, beside?: boolean) => void;
   onOpenSelectionCategory: (category: EquipmentCategory | 'all', beside?: boolean) => void;
@@ -46,6 +48,7 @@ export const SectionDropdownMenu: React.FC<SectionDropdownMenuProps> = ({
   onClose,
   onOpenSection,
   onSelectProject,
+  onOpenNewProjectWizard,
   onCreateDraft,
   onOpenRequest,
   onOpenSelectionCategory,
@@ -119,6 +122,24 @@ export const SectionDropdownMenu: React.FC<SectionDropdownMenuProps> = ({
               </button>
             );
           })}
+          {currentProject && (
+            <div className="pt-1 mt-1 border-t border-[var(--line)]">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onClose();
+                  onOpenSection('project_settings', { projectId: currentProject.id });
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-[var(--hover)] text-xs text-[var(--text-2)] hover:text-[var(--text)] flex items-center gap-2 cursor-pointer"
+              >
+                <Settings2 className="w-3.5 h-3.5 text-[var(--text-3)]" aria-hidden="true" />
+                <span className="truncate">
+                  Настройки, помещения и системы · {currentProject.shortName || currentProject.name}
+                </span>
+              </button>
+            </div>
+          )}
           <div className="pt-1.5 mt-1 border-t border-[var(--line)] flex items-center justify-between gap-1 px-1">
             {canCreateProject ? (
               <button
@@ -126,7 +147,7 @@ export const SectionDropdownMenu: React.FC<SectionDropdownMenuProps> = ({
                 role="menuitem"
                 onClick={() => {
                   onClose();
-                  onOpenSection('projects');
+                  onOpenNewProjectWizard();
                 }}
                 className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)] rounded-md cursor-pointer"
               >
