@@ -16,14 +16,18 @@ interface VezaPublicPortalProps {
   draftCount: number;
   unreadMessages: number;
   userLabel: string;
+  authenticated?: boolean;
   onEnterAccount: (intent?: CabinetNavigationIntent) => void;
+  onOpenAuth?: () => void;
 }
 
 export const VezaPublicPortal: React.FC<VezaPublicPortalProps> = ({
   draftCount,
   unreadMessages,
   userLabel,
+  authenticated = true,
   onEnterAccount,
+  onOpenAuth,
 }) => {
   return (
     <div className="min-h-screen bg-[var(--desk)] text-[var(--text)] flex flex-col">
@@ -76,7 +80,7 @@ export const VezaPublicPortal: React.FC<VezaPublicPortalProps> = ({
               onClick={() => onEnterAccount({ section: 'summary', preserveIfLoaded: true })}
               className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-[var(--accent-on)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
             >
-              <span>Личный кабинет</span>
+              <span>{authenticated ? 'Личный кабинет' : 'Войти в кабинет'}</span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
@@ -124,29 +128,43 @@ export const VezaPublicPortal: React.FC<VezaPublicPortalProps> = ({
                 </div>
 
                 {/* Quiet inline account summary strip — unboxed metadata */}
-                <div className="mt-10 pt-6 border-t border-[var(--line)] flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-[var(--text-3)]">
-                  {userLabel && (
+                <div className="mt-10 pt-6 border-t border-[var(--line)] flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[var(--text-3)]">
+                  {authenticated && userLabel ? (
                     <>
                       <span>
                         Активный профиль:{' '}
                         <strong className="font-semibold text-[var(--text-2)]">{userLabel}</strong>
                       </span>
                       <span aria-hidden="true">·</span>
+                      <span>
+                        Черновиков заявок:{' '}
+                        <strong className="font-semibold text-[var(--text-2)] tabular-nums">
+                          {draftCount}
+                        </strong>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        Новых сообщений:{' '}
+                        <strong className="font-semibold text-[var(--text-2)] tabular-nums">
+                          {unreadMessages}
+                        </strong>
+                      </span>
+                    </>
+                  ) : (
+                    <span>Доступ в пилот предоставляется по личной ссылке от менеджера ВЕЗА</span>
+                  )}
+                  {onOpenAuth && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <button
+                        type="button"
+                        onClick={onOpenAuth}
+                        className="font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                      >
+                        Вход / по личной ссылке
+                      </button>
                     </>
                   )}
-                  <span>
-                    Черновиков заявок:{' '}
-                    <strong className="font-semibold text-[var(--text-2)] tabular-nums">
-                      {draftCount}
-                    </strong>
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    Новых сообщений от инженера ВЕЗА:{' '}
-                    <strong className="font-semibold text-[var(--text-2)] tabular-nums">
-                      {unreadMessages}
-                    </strong>
-                  </span>
                 </div>
               </div>
 

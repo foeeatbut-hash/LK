@@ -1,6 +1,6 @@
 export * from './domain';
 
-export type AppView = 'portal' | 'account';
+export type AppView = 'portal' | 'auth' | 'account';
 
 export type WorkspaceSection =
   | 'summary'
@@ -8,7 +8,9 @@ export type WorkspaceSection =
   | 'calculations'
   | 'selection'
   | 'requests'
-  | 'communication';
+  | 'communication'
+  | 'profile'
+  | 'invites';
 
 export type LayoutVariant = 'split' | 'focus-drawer' | 'single';
 

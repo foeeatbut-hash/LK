@@ -16,7 +16,11 @@ export type PermissionAction =
   | 'crm_1c:read'
   | 'verification:review'
   | 'metrics:read'
-  | 'event:read';
+  | 'event:read'
+  | 'invite:read'
+  | 'invite:create_colleague'
+  | 'invite:create_partner'
+  | 'org:manage';
 
 export interface ProjectAccessTarget {
   id?: string;
@@ -140,6 +144,25 @@ export function can(
         return hasProjectMembership(user, ev.project);
       }
       return true;
+    }
+
+    case 'invite:read':
+    case 'invite:create_colleague': {
+      return (
+        user.role === 'designer_owner' ||
+        user.role === 'veza_manager' ||
+        user.role === 'veza_head' ||
+        user.role === 'admin'
+      );
+    }
+
+    case 'invite:create_partner':
+    case 'org:manage': {
+      return (
+        user.role === 'veza_manager' ||
+        user.role === 'veza_head' ||
+        user.role === 'admin'
+      );
     }
 
     default:

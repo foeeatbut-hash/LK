@@ -61,7 +61,10 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
   const scopedRequests = useMemo(() => filterByProject(requests), [requests, scope, activeProject]);
   const scopedCalcs = useMemo(() => filterByProject(calculations), [calculations, scope, activeProject]);
   const scopedThreads = useMemo(() => filterByProject(threads), [threads, scope, activeProject]);
-  const scopedEvents = useMemo(() => filterByProject(events), [events, scope, activeProject]);
+  const scopedEvents = useMemo(() => {
+    if (scope === 'all' || !activeProject) return events;
+    return events.filter((ev) => !ev.projectId || ev.projectId === activeProject.id);
+  }, [events, scope, activeProject]);
 
   const projectById = useMemo(
     () => new Map(projects.map((p) => [p.id, p])),

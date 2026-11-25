@@ -48,7 +48,17 @@ export interface Organization {
   name: string;
   city: string;
   isVeza: boolean;
+  inn?: string;
+  assignedManagerId?: string;
+  assignedManagerName?: string;
 }
+
+export type ReferralSource =
+  | 'Менеджер ВЕЗА'
+  | 'Коллега в проектной организации'
+  | 'Сайт veza.ru'
+  | 'Семинар / вебинар ВЕЗА'
+  | 'Другое';
 
 export interface UserProfile {
   id: string;
@@ -60,6 +70,44 @@ export interface UserProfile {
   orgId: string;
   orgName: string;
   section?: EngineeringSection;
+  assignedManagerName?: string;
+  referralSource?: ReferralSource | string;
+  emailVerified?: boolean;
+  consentAcceptedAt?: string; // ISO 8601
+  accessGrantedAt?: string; // ISO 8601
+}
+
+export type InviteStatus = 'active' | 'used' | 'expired' | 'revoked';
+
+export interface InviteRecord {
+  id: string;
+  token: string;
+  email: string;
+  recipientName?: string;
+  role: UserRole;
+  orgId: string;
+  orgName: string;
+  section?: EngineeringSection;
+  invitedById: string;
+  invitedByName: string;
+  assignedManagerName?: string;
+  createdAt: string; // ISO 8601
+  expiresAt: string; // ISO 8601
+  usedAt?: string; // ISO 8601
+  usedByUserId?: string;
+  revokedAt?: string; // ISO 8601
+  reissueRequestedAt?: string; // ISO 8601
+  status: InviteStatus;
+}
+
+export interface UserSession {
+  id: string;
+  userId: string;
+  deviceLabel: string;
+  location: string;
+  createdAt: string; // ISO 8601
+  lastActiveAt: string; // ISO 8601
+  current: boolean;
 }
 
 export interface Room {

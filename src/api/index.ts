@@ -5,10 +5,13 @@ import type {
   ChatThread,
   HvacProject,
   HvacSystem,
+  InviteRecord,
+  Organization,
   Room,
   SavedCalculation,
   SelectionRequest,
   UserProfile,
+  UserSession,
   VezaCatalogUnit,
 } from '../types/hvac';
 import { evaluateItemCompleteness } from '../utils/hvacCalculations';
@@ -33,7 +36,32 @@ export {
 } from './client';
 export { can, isDesigner, isVezaStaff } from './permissions';
 export { eventLog } from './events';
-export { resetMockDb } from './mockDb';
+export { DEMO_DEFAULT_PASSWORD, resetMockDb } from './mockDb';
+export {
+  ROLE_TITLES,
+  changePassword,
+  completeInviteRegistration,
+  confirmPasswordReset,
+  createInvite,
+  listInvites,
+  listMySessions,
+  listOrganizations,
+  registerOtherDeviceSession,
+  reissueInvite,
+  requestNewInviteLink,
+  requestPasswordReset,
+  revokeInvite,
+  revokeOtherSessions,
+  sendInviteVerificationCode,
+  signInWithPassword,
+  signOut,
+  updateMyProfile,
+  validateInviteToken,
+  verifyInviteEmailCode,
+  type CompleteInviteRegistrationInput,
+  type CreateInviteInput,
+  type InviteValidationResult,
+} from './auth';
 
 function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
@@ -42,8 +70,14 @@ function clone<T>(v: T): T {
 function resolveUser(user?: UserProfile): UserProfile {
   const db = getDb();
   if (user) return user;
+  if (!db.currentUserId) {
+    throw new ApiError('FORBIDDEN', 'Требуется вход в учётную запись.');
+  }
   const found = db.users.find((u) => u.id === db.currentUserId);
-  return found ?? db.users[0];
+  if (!found) {
+    throw new ApiError('FORBIDDEN', 'Текущая сессия недействительна.');
+  }
+  return found;
 }
 
 function findProject(projectId: string): HvacProject | undefined {
@@ -152,6 +186,9 @@ function buildMessageSnapshots(
 export interface CabinetBootstrapData {
   currentUser: UserProfile;
   users: UserProfile[];
+  organizations: Organization[];
+  invites: InviteRecord[];
+  sessions: UserSession[];
   projects: HvacProject[];
   rooms: Room[];
   systems: HvacSystem[];
@@ -164,6 +201,43 @@ export interface CabinetBootstrapData {
   notificationCounts: NotificationCounts;
   readRevisions: Record<string, string>;
   dismissedRevisions: Record<string, string>;
+}
+
+export interface AuthOverviewData {
+  authenticated: boolean;
+  currentUser: UserProfile | null;
+  users: UserProfile[];
+  sampleInvites: Array<Pick<InviteRecord, 'token' | 'email' | 'orgName' | 'role' | 'status'>>;
+}
+
+export async function fetchAuthOverview(): Promise<AuthOverviewData> {
+  return runMockRequest('состояние авторизации', () => {
+    const db = getDb();
+    const currentUser = db.currentUserId
+      ? db.users.find((u) => u.id === db.currentUserId) ?? null
+      : null;
+    const nowMs = Date.now();
+    const sampleInvites = db.invites.slice(0, 4).map((inv) => {
+      const expMs = Date.parse(inv.expiresAt);
+      const effectiveStatus =
+        inv.status === 'active' && !Number.isNaN(expMs) && expMs < nowMs
+          ? 'expired'
+          : inv.status;
+      return {
+        token: inv.token,
+        email: inv.email,
+        orgName: inv.orgName,
+        role: inv.role,
+        status: effectiveStatus,
+      };
+    });
+    return clone({
+      authenticated: Boolean(currentUser),
+      currentUser,
+      users: db.users,
+      sampleInvites,
+    });
+  });
 }
 
 function buildNotificationBundle(user: UserProfile) {
@@ -224,10 +298,32 @@ export async function fetchCabinetBootstrap(actor?: UserProfile): Promise<Cabine
     });
 
     const notifBundle = buildNotificationBundle(user);
+    const organizations = isVezaStaff(user)
+      ? db.organizations
+      : db.organizations.filter((o) => o.id === user.orgId);
+
+    const nowMs = Date.now();
+    const invites = can(user, 'invite:read')
+      ? db.invites
+          .map((inv) => {
+            const expMs = Date.parse(inv.expiresAt);
+            const effectiveStatus =
+              inv.status === 'active' && !Number.isNaN(expMs) && expMs < nowMs
+                ? ('expired' as const)
+                : inv.status;
+            return { ...inv, status: effectiveStatus };
+          })
+          .filter((inv) => (isVezaStaff(user) ? true : inv.orgId === user.orgId))
+      : [];
+
+    const sessions = db.sessions.filter((s) => s.userId === user.id);
 
     return clone({
       currentUser: user,
       users: db.users,
+      organizations,
+      invites,
+      sessions,
       projects,
       rooms,
       systems,
@@ -249,16 +345,32 @@ export async function switchCurrentUser(userId: string): Promise<CabinetBootstra
       throw new ApiError('NOT_FOUND', `Пользователь ${userId} не найден.`);
     }
     db.currentUserId = found.id;
+    // Ensure switched user has an active session entry
+    if (!db.sessions.some((s) => s.userId === found.id && s.current)) {
+      const nowIso = new Date().toISOString();
+      db.sessions.unshift({
+        id: `sess-${Date.now()}`,
+        userId: found.id,
+        deviceLabel: 'Браузер · Текущая сессия',
+        location: db.organizations.find((o) => o.id === found.orgId)?.city || 'Россия',
+        createdAt: nowIso,
+        lastActiveAt: nowIso,
+        current: true,
+      });
+    }
     return null;
   }).then(() => fetchCabinetBootstrap());
 }
 
 export async function fetchPortalCounts(
   actor?: UserProfile,
-): Promise<{ drafts: number; unread: number; userLabel: string }> {
+): Promise<{ drafts: number; unread: number; userLabel: string; authenticated: boolean }> {
   return runMockRequest('счётчики портала', () => {
     const db = getDb();
-    const user = resolveUser(actor);
+    const user = actor ?? (db.currentUserId ? db.users.find((u) => u.id === db.currentUserId) : undefined);
+    if (!user) {
+      return { drafts: 0, unread: 0, userLabel: '', authenticated: false };
+    }
     const visibleProjectIds = new Set(
       db.projects.filter((p) => can(user, 'project:read', p)).map((p) => p.id),
     );
@@ -272,6 +384,7 @@ export async function fetchPortalCounts(
       drafts,
       unread,
       userLabel: `${user.name} · ${user.orgName}`,
+      authenticated: true,
     };
   });
 }

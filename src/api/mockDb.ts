@@ -2,9 +2,11 @@ import {
   DEMO_USERS,
   INITIAL_CALCULATIONS,
   INITIAL_EVENTS,
+  INITIAL_INVITES,
   INITIAL_PROJECTS,
   INITIAL_REQUESTS,
   INITIAL_ROOMS,
+  INITIAL_SESSIONS,
   INITIAL_SYSTEMS,
   INITIAL_THREADS,
   ORGANIZATIONS,
@@ -14,11 +16,13 @@ import type {
   ChatThread,
   HvacProject,
   HvacSystem,
+  InviteRecord,
   Organization,
   Room,
   SavedCalculation,
   SelectionRequest,
   UserProfile,
+  UserSession,
   VezaCatalogUnit,
 } from '../types/hvac';
 import { eventLog } from './events';
@@ -26,7 +30,16 @@ import { eventLog } from './events';
 export interface MockDbState {
   organizations: Organization[];
   users: UserProfile[];
-  currentUserId: string;
+  /** Email (lowercased) -> mock password (never returned to client UI). */
+  passwordsByEmail: Record<string, string>;
+  /** Pending email verification codes for invite tokens: token -> code */
+  emailCodesByToken: Record<string, string>;
+  /** Pending password reset codes: email (lowercased) -> code */
+  resetCodesByEmail: Record<string, string>;
+  invites: InviteRecord[];
+  sessions: UserSession[];
+  /** Currently authenticated user ID, or null when signed out. */
+  currentUserId: string | null;
   projects: HvacProject[];
   rooms: Room[];
   systems: HvacSystem[];
@@ -44,11 +57,23 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+export const DEMO_DEFAULT_PASSWORD = 'veza2026';
+
 function createInitialState(): MockDbState {
   eventLog.seed(INITIAL_EVENTS);
+  const passwordsByEmail: Record<string, string> = {};
+  for (const user of DEMO_USERS) {
+    passwordsByEmail[user.email.toLowerCase()] = DEMO_DEFAULT_PASSWORD;
+  }
+
   return {
     organizations: clone(ORGANIZATIONS),
     users: clone(DEMO_USERS),
+    passwordsByEmail,
+    emailCodesByToken: {},
+    resetCodesByEmail: {},
+    invites: clone(INITIAL_INVITES),
+    sessions: clone(INITIAL_SESSIONS),
     currentUserId: DEMO_USERS[0].id,
     projects: clone(INITIAL_PROJECTS),
     rooms: clone(INITIAL_ROOMS),

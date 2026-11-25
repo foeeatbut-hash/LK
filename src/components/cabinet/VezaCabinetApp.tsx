@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowLeftRight,
   Bell,
   Calculator,
   Check,
   ChevronDown,
+  CircleDashed,
   Columns2,
   FilePenLine,
   FolderKanban,
@@ -15,8 +17,12 @@ import {
   MessageSquare,
   Moon,
   RefreshCw,
+  Search,
   SlidersHorizontal,
+  Sparkles,
   Sun,
+  User,
+  UserPlus,
   X,
 } from 'lucide-react';
 import {
@@ -32,6 +38,7 @@ import {
   markThreadRead,
   saveCalculation,
   sendMessage,
+  signOut,
   switchCurrentUser,
   updateRequest,
   type CabinetBootstrapData,
@@ -49,14 +56,37 @@ import type {
   WorkspaceSection,
 } from '../../types/hvac';
 import type { CabinetNotificationItem } from '../../utils/notifications';
+import {
+  buildUrlWithProject,
+  createWorkspaceTab,
+  hasExplicitNoProjectInSearch,
+  isForeignProjectTab,
+  isProjectScopedSection,
+  openOrFocusTab,
+  parseProjectFromSearch,
+  pushRecentProject,
+  removeTab,
+  togglePinnedProject,
+  type GlobalSearchHit,
+  type WorkspaceTab,
+} from '../../utils/workspaceTabs';
 import { CabinetNotifications } from '../CabinetNotifications';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { CalculationsSection } from '../sections/CalculationsSection';
 import { CommunicationSection } from '../sections/CommunicationSection';
+import { InvitesSection } from '../sections/InvitesSection';
+import { ProfileSection } from '../sections/ProfileSection';
 import { ProjectsSection } from '../sections/ProjectsSection';
 import { RequestsSection } from '../sections/RequestsSection';
 import { SelectionSection } from '../sections/SelectionSection';
 import { SummarySection } from '../sections/SummarySection';
+import { SectionDropdownMenu, type DropdownSectionId } from './SectionDropdownMenu';
+import {
+  GlobalSearchModal,
+  ProjectMenuPopover,
+  QuickContextPopover,
+  QuickMessagesDrawer,
+} from './TopBarModals';
 
 export interface PortalSyncCounts {
   drafts: number;
@@ -71,6 +101,8 @@ interface VezaCabinetAppProps {
   theme: ThemeMode;
   onChangeTheme: (next: ThemeMode) => void;
   onBackToPortal: () => void;
+  onSignedOut: () => void;
+  onOpenInvitePreview: (token: string) => void;
   onSyncCounts?: (counts: PortalSyncCounts) => void;
 }
 
@@ -80,9 +112,10 @@ interface SectionMeta {
   shortLabel: string;
   icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean | 'true' | 'false' }>;
   companion: WorkspaceSection;
+  hasDropdown?: DropdownSectionId;
 }
 
-const SECTIONS: SectionMeta[] = [
+const TOP_BAR_SECTIONS: SectionMeta[] = [
   {
     id: 'summary',
     label: 'Сводка',
@@ -96,13 +129,15 @@ const SECTIONS: SectionMeta[] = [
     shortLabel: 'Проекты',
     icon: FolderKanban,
     companion: 'requests',
+    hasDropdown: 'projects',
   },
   {
     id: 'calculations',
     label: 'Расчёты ОВиК',
-    shortLabel: 'Расчёты',
+    shortLabel: 'Расчёты ОВиК',
     icon: Calculator,
     companion: 'requests',
+    hasDropdown: 'calculations',
   },
   {
     id: 'selection',
@@ -110,6 +145,7 @@ const SECTIONS: SectionMeta[] = [
     shortLabel: 'Подбор',
     icon: SlidersHorizontal,
     companion: 'communication',
+    hasDropdown: 'selection',
   },
   {
     id: 'requests',
@@ -117,7 +153,11 @@ const SECTIONS: SectionMeta[] = [
     shortLabel: 'Заявки',
     icon: FilePenLine,
     companion: 'communication',
+    hasDropdown: 'requests',
   },
+];
+
+const EXTRA_SECTIONS: SectionMeta[] = [
   {
     id: 'communication',
     label: 'Сообщения',
@@ -125,10 +165,43 @@ const SECTIONS: SectionMeta[] = [
     icon: MessageSquare,
     companion: 'requests',
   },
+  {
+    id: 'profile',
+    label: 'Мой профиль и устройства',
+    shortLabel: 'Профиль',
+    icon: User,
+    companion: 'summary',
+  },
+  {
+    id: 'invites',
+    label: 'Приглашения и организации',
+    shortLabel: 'Приглашения',
+    icon: UserPlus,
+    companion: 'projects',
+  },
+];
+
+const ALL_SECTIONS: SectionMeta[] = [...TOP_BAR_SECTIONS, ...EXTRA_SECTIONS];
+const MOBILE_PRIMARY_SECTIONS: SectionMeta[] = [
+  ...TOP_BAR_SECTIONS,
+  EXTRA_SECTIONS[0], // Сообщения
 ];
 
 function getSectionMeta(id: WorkspaceSection): SectionMeta {
-  return SECTIONS.find((s) => s.id === id) ?? SECTIONS[0];
+  return ALL_SECTIONS.find((s) => s.id === id) ?? TOP_BAR_SECTIONS[0];
+}
+
+const PINNED_STORAGE_KEY = 'veza_pinned_projects_v1';
+
+function readInitialPinnedIds(): string[] {
+  try {
+    const raw = window.localStorage.getItem(PINNED_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
 }
 
 export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
@@ -138,6 +211,8 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
   theme,
   onChangeTheme,
   onBackToPortal,
+  onSignedOut,
+  onOpenInvitePreview,
   onSyncCounts,
 }) => {
   const [data, setData] = useState<CabinetBootstrapData | null>(null);
@@ -146,34 +221,67 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
   const [actionError, setActionError] = useState<string | null>(null);
   const [switchingUser, setSwitchingUser] = useState<boolean>(false);
 
-  // Workspace layout state
-  const [leftSection, setLeftSection] = useState<WorkspaceSection>(
-    initialIntent?.section ?? 'summary',
+  // Page-wide current project (Step 1.2: synced with URL ?project=<id>)
+  const explicitNoProjectRef = useRef<boolean>(
+    hasExplicitNoProjectInSearch(window.location.search),
   );
-  const [rightSection, setRightSection] = useState<WorkspaceSection>(
-    initialIntent?.rightSection ?? 'requests',
+  const initialProjectFromUrl = useMemo(
+    () => initialIntent?.projectId ?? parseProjectFromSearch(window.location.search),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
   );
+
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(
+    explicitNoProjectRef.current ? null : initialProjectFromUrl,
+  );
+  const [pinnedProjectIds, setPinnedProjectIds] = useState<string[]>(() =>
+    readInitialPinnedIds(),
+  );
+  const [recentProjectIds, setRecentProjectIds] = useState<string[]>(() =>
+    initialProjectFromUrl ? [initialProjectFromUrl] : [],
+  );
+
+  // Project-aware workspace tabs (Step 1.2: tabs remember their project)
+  const initialLeftTab = useMemo(
+    () =>
+      createWorkspaceTab(
+        initialIntent?.section ?? 'summary',
+        explicitNoProjectRef.current ? null : initialProjectFromUrl,
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const initialRightTab = useMemo(
+    () =>
+      initialIntent?.rightSection
+        ? createWorkspaceTab(
+            initialIntent.rightSection,
+            explicitNoProjectRef.current ? null : initialProjectFromUrl,
+          )
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  const [openTabs, setOpenTabs] = useState<WorkspaceTab[]>(() => {
+    const list: WorkspaceTab[] = [initialLeftTab];
+    if (initialRightTab && initialRightTab.id !== initialLeftTab.id) {
+      list.push(initialRightTab);
+    }
+    return list;
+  });
+  const [leftTabId, setLeftTabId] = useState<string>(initialLeftTab.id);
+  const [rightTabId, setRightTabId] = useState<string | null>(initialRightTab?.id ?? null);
   const [splitOpen, setSplitOpen] = useState<boolean>(
     Boolean(initialIntent?.split || initialIntent?.rightSection),
   );
   const [activePane, setActivePane] = useState<'left' | 'right'>('left');
-  const [openTabs, setOpenTabs] = useState<WorkspaceSection[]>(() => {
-    const initial: WorkspaceSection[] = [initialIntent?.section ?? 'summary'];
-    if (initialIntent?.rightSection && !initial.includes(initialIntent.rightSection)) {
-      initial.push(initialIntent.rightSection);
-    }
-    return initial;
-  });
   const [splitPercent, setSplitPercent] = useState<number>(55);
 
   // Domain selection state
-  const [activeProjectId, setActiveProjectId] = useState<string | null>(
-    initialIntent?.projectId ?? null,
-  );
   const [activeRequestId, setActiveRequestId] = useState<string | null>(
     initialIntent?.requestId ?? null,
   );
-  const [requestProjectFilterId, setRequestProjectFilterId] = useState<string | null>(null);
   const [activeThreadId, setActiveThreadId] = useState<string>(
     initialIntent?.threadId ?? '',
   );
@@ -185,7 +293,11 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
     key: number;
   }>({ key: 0 });
 
-  // Menus & popovers
+  // Top bar menus, modals & drawers
+  const [openDropdown, setOpenDropdown] = useState<DropdownSectionId | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [contextPopoverOpen, setContextPopoverOpen] = useState(false);
+  const [messagesDrawerOpen, setMessagesDrawerOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -194,6 +306,40 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
   const bellBtnRef = useRef<HTMLButtonElement | null>(null);
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
   const hasLoadedOnceRef = useRef(false);
+
+  const closeAllChrome = useCallback(() => {
+    setOpenDropdown(null);
+    setSearchOpen(false);
+    setContextPopoverOpen(false);
+    setMessagesDrawerOpen(false);
+    setNotifOpen(false);
+    setProjectMenuOpen(false);
+    setProfileMenuOpen(false);
+    setMobileNavOpen(false);
+  }, []);
+
+  // Persist pinned projects
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(pinnedProjectIds));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [pinnedProjectIds]);
+
+  // Sync activeProjectId to browser URL (?project=<id>) when cabinet is visible
+  useEffect(() => {
+    if (!visible || !data) return;
+    const nextUrl = buildUrlWithProject(
+      window.location.pathname,
+      window.location.search,
+      activeProjectId,
+    );
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState({}, '', nextUrl);
+    }
+  }, [visible, data, activeProjectId]);
 
   const showActionError = useCallback((err: unknown) => {
     const msg =
@@ -205,44 +351,82 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
     setActionError(msg);
   }, []);
 
-  const reloadCabinet = useCallback(async (silent = false) => {
-    if (!silent) {
-      setLoading(true);
-      setLoadError(null);
-    }
-    try {
-      const next = await fetchCabinetBootstrap();
-      setData(next);
-      setActiveProjectId((prev) => {
-        if (prev && next.projects.some((p) => p.id === prev)) return prev;
-        return next.projects[0]?.id ?? null;
-      });
-      setActiveThreadId((prev) => {
-        if (prev && next.threads.some((t) => t.id === prev)) return prev;
-        return next.threads[0]?.id ?? '';
-      });
-      setActiveRequestId((prev) =>
-        prev && next.requests.some((r) => r.id === prev) ? prev : null,
-      );
-      hasLoadedOnceRef.current = true;
-    } catch (err) {
+  const reloadCabinet = useCallback(
+    async (silent = false) => {
       if (!silent) {
-        setLoadError(
-          err instanceof Error
-            ? err.message
-            : 'Не удалось загрузить данные кабинета.',
-        );
-      } else {
-        showActionError(err);
+        setLoading(true);
+        setLoadError(null);
       }
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, [showActionError]);
+      try {
+        const next = await fetchCabinetBootstrap();
+        setData(next);
+
+        // Resolve initial project once projects are known
+        let resolvedProjectId: string | null = activeProjectId;
+        if (explicitNoProjectRef.current) {
+          resolvedProjectId = null;
+        } else if (resolvedProjectId && next.projects.some((p) => p.id === resolvedProjectId)) {
+          // keep current valid project
+        } else {
+          resolvedProjectId = next.projects[0]?.id ?? null;
+          setActiveProjectId(resolvedProjectId);
+        }
+
+        // Bind unbound initial bootstrap tab(s) to resolved default project on first load
+        if (!hasLoadedOnceRef.current && resolvedProjectId) {
+          setOpenTabs((prev) =>
+            prev.map((tab) =>
+              isProjectScopedSection(tab.section) && tab.projectId === null
+                ? createWorkspaceTab(tab.section, resolvedProjectId)
+                : tab,
+            ),
+          );
+          setLeftTabId((prevId) =>
+            prevId.endsWith(':none')
+              ? prevId.replace(/:none$/, `:${resolvedProjectId}`)
+              : prevId,
+          );
+          setRightTabId((prevId) =>
+            prevId && prevId.endsWith(':none')
+              ? prevId.replace(/:none$/, `:${resolvedProjectId}`)
+              : prevId,
+          );
+          setRecentProjectIds((prev) => pushRecentProject(prev, resolvedProjectId));
+        }
+
+        setActiveThreadId((prev) => {
+          if (prev && next.threads.some((t) => t.id === prev)) return prev;
+          return next.threads[0]?.id ?? '';
+        });
+        setActiveRequestId((prev) =>
+          prev && next.requests.some((r) => r.id === prev) ? prev : null,
+        );
+        hasLoadedOnceRef.current = true;
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'FORBIDDEN') {
+          onSignedOut();
+          return;
+        }
+        if (!silent) {
+          setLoadError(
+            err instanceof Error
+              ? err.message
+              : 'Не удалось загрузить данные кабинета.',
+          );
+        } else {
+          showActionError(err);
+        }
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [activeProjectId, onSignedOut, showActionError],
+  );
 
   useEffect(() => {
     void reloadCabinet(false);
-  }, [reloadCabinet]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Sync counts back to App / Public Portal
   useEffect(() => {
@@ -256,6 +440,58 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
     });
   }, [data, onSyncCounts]);
 
+  // Helper: select page-wide current project WITHOUT closing or mutating open tabs
+  const selectCurrentProject = useCallback((projectId: string | null) => {
+    explicitNoProjectRef.current = projectId === null;
+    setActiveProjectId(projectId);
+    if (projectId) {
+      setRecentProjectIds((prev) => pushRecentProject(prev, projectId));
+    }
+  }, []);
+
+  const handleTogglePinProject = useCallback((projectId: string) => {
+    setPinnedProjectIds((prev) => togglePinnedProject(prev, projectId));
+  }, []);
+
+  // Navigation helper: opens/focuses a project-bound tab
+  const navigateToSection = useCallback(
+    (
+      section: WorkspaceSection,
+      options?: { beside?: boolean; projectId?: string | null },
+    ) => {
+      const targetProjectId =
+        options && 'projectId' in options ? (options.projectId ?? null) : activeProjectId;
+
+      const { tabs: nextTabs, tab } = openOrFocusTab(openTabs, section, targetProjectId);
+      setOpenTabs(nextTabs);
+      setMobileNavOpen(false);
+      setOpenDropdown(null);
+
+      if (options?.beside) {
+        if (!splitOpen) {
+          setSplitOpen(true);
+          setRightTabId(tab.id);
+          setActivePane('right');
+        } else if (activePane === 'left') {
+          setRightTabId(tab.id);
+          setActivePane('right');
+        } else {
+          setLeftTabId(tab.id);
+          setActivePane('left');
+        }
+        return;
+      }
+
+      if (splitOpen && activePane === 'right') {
+        setRightTabId(tab.id);
+      } else {
+        setLeftTabId(tab.id);
+        setActivePane('left');
+      }
+    },
+    [activeProjectId, openTabs, splitOpen, activePane],
+  );
+
   // Apply external navigation intents (from VezaPublicPortal)
   const lastAppliedTickRef = useRef<number>(0);
   useEffect(() => {
@@ -264,103 +500,128 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
     if (!initialIntent) return;
     if (initialIntent.preserveIfLoaded && hasLoadedOnceRef.current) return;
 
-    if (initialIntent.section) {
-      setLeftSection(initialIntent.section);
-      setOpenTabs((prev) =>
-        prev.includes(initialIntent.section!)
-          ? prev
-          : [...prev, initialIntent.section!],
-      );
-      setActivePane('left');
-    }
-    if (initialIntent.rightSection) {
-      setRightSection(initialIntent.rightSection);
-      setSplitOpen(true);
-      setOpenTabs((prev) =>
-        prev.includes(initialIntent.rightSection!)
-          ? prev
-          : [...prev, initialIntent.rightSection!],
-      );
-    } else if (typeof initialIntent.split === 'boolean') {
-      setSplitOpen(initialIntent.split);
-    }
+    const intentProj =
+      initialIntent.projectId !== undefined ? initialIntent.projectId : activeProjectId;
     if (initialIntent.projectId) {
-      setActiveProjectId(initialIntent.projectId);
+      selectCurrentProject(initialIntent.projectId);
     }
+
+    if (initialIntent.section) {
+      const { tabs: t1, tab: left } = openOrFocusTab(
+        openTabs,
+        initialIntent.section,
+        intentProj,
+      );
+      let nextTabs = t1;
+      setLeftTabId(left.id);
+      setActivePane('left');
+
+      if (initialIntent.rightSection) {
+        const { tabs: t2, tab: right } = openOrFocusTab(
+          t1,
+          initialIntent.rightSection,
+          intentProj,
+        );
+        nextTabs = t2;
+        setRightTabId(right.id);
+        setSplitOpen(true);
+      } else if (typeof initialIntent.split === 'boolean') {
+        setSplitOpen(initialIntent.split);
+      }
+      setOpenTabs(nextTabs);
+    }
+
     if (initialIntent.requestId) {
       setActiveRequestId(initialIntent.requestId);
     }
     if (initialIntent.threadId) {
       setActiveThreadId(initialIntent.threadId);
     }
-  }, [navigationTick, initialIntent]);
+  }, [navigationTick, initialIntent, activeProjectId, openTabs, selectCurrentProject]);
 
-  // Keyboard shortcuts: Ctrl+\ / Cmd+\ toggles split, Escape closes header menus
+  // Keyboard shortcuts: Ctrl+P (Projects), Ctrl+K (Search), Ctrl+\ (Split), Esc (Close)
   useEffect(() => {
     if (!visible) return;
     const handleKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
+      const mod = e.ctrlKey || e.metaKey;
+      const keyLower = e.key.toLowerCase();
+
+      if (mod && keyLower === 'p') {
         e.preventDefault();
-        setSplitOpen((prev) => !prev);
+        closeAllChrome();
+        setProjectMenuOpen((v) => !v);
+      } else if (mod && keyLower === 'k') {
+        e.preventDefault();
+        closeAllChrome();
+        setSearchOpen((v) => !v);
+      } else if (mod && e.key === '\\') {
+        e.preventDefault();
+        setSplitOpen((prev) => {
+          const next = !prev;
+          if (next && !rightTabId) {
+            const leftTab = openTabs.find((t) => t.id === leftTabId) ?? openTabs[0];
+            const companionSec = getSectionMeta(leftTab?.section ?? 'summary').companion;
+            const { tabs: updated, tab: compTab } = openOrFocusTab(
+              openTabs,
+              companionSec,
+              activeProjectId,
+            );
+            setOpenTabs(updated);
+            setRightTabId(compTab.id);
+          }
+          return next;
+        });
       } else if (e.key === 'Escape' && !notifOpen) {
-        if (projectMenuOpen || profileMenuOpen || mobileNavOpen) {
+        if (
+          searchOpen ||
+          projectMenuOpen ||
+          openDropdown ||
+          profileMenuOpen ||
+          messagesDrawerOpen ||
+          contextPopoverOpen ||
+          mobileNavOpen
+        ) {
           e.preventDefault();
-          setProjectMenuOpen(false);
-          setProfileMenuOpen(false);
-          setMobileNavOpen(false);
+          closeAllChrome();
         }
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [visible, notifOpen, projectMenuOpen, profileMenuOpen, mobileNavOpen]);
+  }, [
+    visible,
+    notifOpen,
+    searchOpen,
+    projectMenuOpen,
+    openDropdown,
+    profileMenuOpen,
+    messagesDrawerOpen,
+    contextPopoverOpen,
+    mobileNavOpen,
+    closeAllChrome,
+    rightTabId,
+    openTabs,
+    leftTabId,
+    activeProjectId,
+  ]);
 
-  // Navigation helper
-  const navigateToSection = useCallback(
-    (section: WorkspaceSection, options?: { beside?: boolean }) => {
-      setOpenTabs((prev) => (prev.includes(section) ? prev : [...prev, section]));
-      setMobileNavOpen(false);
-
-      if (options?.beside) {
-        if (!splitOpen) {
-          setSplitOpen(true);
-          setRightSection(section);
-          setActivePane('right');
-        } else if (activePane === 'left') {
-          setRightSection(section);
-          setActivePane('right');
-        } else {
-          setLeftSection(section);
-          setActivePane('left');
-        }
-        return;
-      }
-
-      if (splitOpen && activePane === 'right') {
-        setRightSection(section);
+  const handleCloseTab = (tabId: string) => {
+    const next = removeTab(openTabs, tabId);
+    if (next.length === openTabs.length) return;
+    setOpenTabs(next);
+    if (leftTabId === tabId) {
+      setLeftTabId(next[0].id);
+    }
+    if (splitOpen && rightTabId === tabId) {
+      const fallback = next.find((t) => t.id !== (leftTabId === tabId ? next[0].id : leftTabId));
+      if (fallback) {
+        setRightTabId(fallback.id);
       } else {
-        setLeftSection(section);
+        setSplitOpen(false);
+        setRightTabId(null);
         setActivePane('left');
       }
-    },
-    [splitOpen, activePane],
-  );
-
-  const handleCloseTab = (section: WorkspaceSection) => {
-    setOpenTabs((prev) => {
-      if (prev.length <= 1) return prev;
-      const next = prev.filter((s) => s !== section);
-      if (leftSection === section) setLeftSection(next[0]);
-      if (splitOpen && rightSection === section) {
-        if (next.length >= 2) {
-          setRightSection(next.find((s) => s !== leftSection) ?? next[0]);
-        } else {
-          setSplitOpen(false);
-          setActivePane('left');
-        }
-      }
-      return next;
-    });
+    }
   };
 
   // Drag handler for dual-pane vertical divider
@@ -390,11 +651,11 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
     try {
       const next = await switchCurrentUser(userId);
       setData(next);
-      setActiveProjectId((prev) =>
-        prev && next.projects.some((p) => p.id === prev)
-          ? prev
-          : next.projects[0]?.id ?? null,
-      );
+      const nextProjId =
+        activeProjectId && next.projects.some((p) => p.id === activeProjectId)
+          ? activeProjectId
+          : next.projects[0]?.id ?? null;
+      selectCurrentProject(nextProjId);
       setActiveThreadId(next.threads[0]?.id ?? '');
       setActiveRequestId(null);
     } catch (err) {
@@ -404,11 +665,20 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
     }
   };
 
+  const handleSignOut = useCallback(async () => {
+    setProfileMenuOpen(false);
+    try {
+      await signOut();
+    } finally {
+      onSignedOut();
+    }
+  }, [onSignedOut]);
+
   const handleCreateProject = async (project: Omit<HvacProject, 'id'>) => {
     setActionError(null);
     try {
       const created = await createProject(project);
-      setActiveProjectId(created.id);
+      selectCurrentProject(created.id);
       await reloadCabinet(true);
     } catch (err) {
       showActionError(err);
@@ -420,7 +690,10 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
   ) => {
     setActionError(null);
     try {
-      await saveCalculation(calc);
+      await saveCalculation({
+        ...calc,
+        projectId: calc.projectId || activeProjectId || data?.projects[0]?.id || '',
+      });
       await reloadCabinet(true);
     } catch (err) {
       showActionError(err);
@@ -433,14 +706,15 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
     openBeside = false,
   ) => {
     setActionError(null);
+    const targetProjectId = projectId ?? activeProjectId ?? data?.projects[0]?.id;
     try {
-      const created = await createRequestDraft(
-        projectId ?? activeProjectId ?? undefined,
-        initialItem,
-      );
+      const created = await createRequestDraft(targetProjectId, initialItem);
       setActiveRequestId(created.id);
       await reloadCabinet(true);
-      navigateToSection('requests', { beside: openBeside });
+      navigateToSection('requests', {
+        beside: openBeside,
+        projectId: created.projectId,
+      });
     } catch (err) {
       showActionError(err);
     }
@@ -448,7 +722,6 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
 
   const handleUpdateRequest = async (updated: SelectionRequest) => {
     setActionError(null);
-    // Optimistic local patch for smooth typing, synced with API
     setData((prev) =>
       prev
         ? {
@@ -538,71 +811,131 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
 
     const target = item.target;
     if (target.screen === 'chat') {
-      if (target.chObj) {
-        setActiveProjectId(target.chObj);
-      }
-      if (target.ch) {
-        setActiveThreadId(target.ch);
-      }
-      navigateToSection('communication', { beside: mode === 'beside' });
+      if (target.chObj) selectCurrentProject(target.chObj);
+      if (target.ch) setActiveThreadId(target.ch);
+      navigateToSection('communication', {
+        beside: mode === 'beside',
+        projectId: target.chObj ?? activeProjectId,
+      });
     } else {
-      if (target.projectId) {
-        setActiveProjectId(target.projectId);
-      }
-      if (target.rq) {
-        setActiveRequestId(target.rq);
-      }
-      navigateToSection('requests', { beside: mode === 'beside' });
+      if (target.projectId) selectCurrentProject(target.projectId);
+      if (target.rq) setActiveRequestId(target.rq);
+      navigateToSection('requests', {
+        beside: mode === 'beside',
+        projectId: target.projectId ?? activeProjectId,
+      });
     }
   };
 
+  const handleGlobalSearchHit = (hit: GlobalSearchHit, beside: boolean) => {
+    if (hit.kind === 'project' && hit.projectId) {
+      selectCurrentProject(hit.projectId);
+      navigateToSection('summary', { beside, projectId: hit.projectId });
+      return;
+    }
+    if (hit.requestId) {
+      setActiveRequestId(hit.requestId);
+    }
+    if (hit.threadId) {
+      void handleSelectThread(hit.threadId);
+    }
+    navigateToSection(hit.section ?? 'summary', {
+      beside,
+      projectId: hit.projectId ?? activeProjectId,
+    });
+  };
+
+  const projectsById = useMemo(
+    () => new Map((data?.projects ?? []).map((p) => [p.id, p])),
+    [data],
+  );
+
   const activeProject = useMemo(
-    () => data?.projects.find((p) => p.id === activeProjectId) ?? null,
+    () => (activeProjectId ? projectsById.get(activeProjectId) ?? null : null),
+    [projectsById, activeProjectId],
+  );
+
+  const leftTab = useMemo(
+    () => openTabs.find((t) => t.id === leftTabId) ?? openTabs[0],
+    [openTabs, leftTabId],
+  );
+
+  const rightTab = useMemo(
+    () => (rightTabId ? openTabs.find((t) => t.id === rightTabId) ?? null : null),
+    [openTabs, rightTabId],
+  );
+
+  const focusedTab = splitOpen && activePane === 'right' && rightTab ? rightTab : leftTab;
+  const currentSectionForHighlight = focusedTab?.section ?? 'summary';
+
+  const draftCount = useMemo(
+    () =>
+      (data?.requests ?? []).filter(
+        (r) =>
+          r.status === 'draft' &&
+          (!activeProjectId || r.projectId === activeProjectId),
+      ).length,
     [data, activeProjectId],
   );
 
-  const draftCount = useMemo(
-    () => data?.requests.filter((r) => r.status === 'draft').length ?? 0,
-    [data],
-  );
   const unreadMessagesCount = useMemo(
-    () => data?.threads.reduce((sum, t) => sum + t.unreadCount, 0) ?? 0,
+    () => (data?.threads ?? []).reduce((sum, t) => sum + t.unreadCount, 0),
     [data],
   );
 
-  const renderSection = (section: WorkspaceSection, compact: boolean) => {
+  // Count how many open tabs share each section so we only append short project name when helpful
+  const sectionTabCounts = useMemo(() => {
+    const counts = new Map<WorkspaceSection, number>();
+    for (const t of openTabs) {
+      counts.set(t.section, (counts.get(t.section) ?? 0) + 1);
+    }
+    return counts;
+  }, [openTabs]);
+
+  const renderSection = (tab: WorkspaceTab, compact: boolean) => {
     if (!data) return null;
 
+    const tabProject = tab.projectId ? projectsById.get(tab.projectId) ?? null : null;
     const canWriteProject = can(
       data.currentUser,
       'request:write',
-      activeProject ?? data.projects[0],
+      tabProject ?? activeProject ?? data.projects[0],
     );
     const canCreateProj = can(data.currentUser, 'project:create');
     const canWriteInternal = can(data.currentUser, 'internal_note:write');
 
-    switch (section) {
+    switch (tab.section) {
       case 'summary':
         return (
           <SummarySection
             currentUser={data.currentUser}
-            activeProject={activeProject}
+            activeProject={tabProject}
             projects={data.projects}
             requests={data.requests}
             calculations={data.calculations}
             threads={data.threads}
             events={data.events}
-            onOpenSection={(sec, opts) => navigateToSection(sec, opts)}
+            onOpenSection={(sec, opts) =>
+              navigateToSection(sec, { ...opts, projectId: tab.projectId })
+            }
             onOpenRequest={(reqId, beside) => {
+              const req = data.requests.find((r) => r.id === reqId);
               setActiveRequestId(reqId);
-              navigateToSection('requests', { beside });
+              navigateToSection('requests', {
+                beside,
+                projectId: req?.projectId ?? tab.projectId,
+              });
             }}
             onOpenThread={(threadId, beside) => {
+              const thr = data.threads.find((t) => t.id === threadId);
               void handleSelectThread(threadId);
-              navigateToSection('communication', { beside });
+              navigateToSection('communication', {
+                beside,
+                projectId: thr?.projectId ?? tab.projectId,
+              });
             }}
             onCreateDraft={() => {
-              void handleCreateDraft(activeProject?.id, undefined, false);
+              void handleCreateDraft(activeProjectId ?? undefined, undefined, false);
             }}
           />
         );
@@ -615,18 +948,17 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
             requests={data.requests}
             calculations={data.calculations}
             canCreate={canCreateProj}
-            onSelectActiveProject={(projId) => setActiveProjectId(projId)}
+            onSelectActiveProject={(projId) => selectCurrentProject(projId)}
             onCreateProject={(p) => {
               void handleCreateProject(p);
             }}
             onOpenProjectRequests={(projId) => {
-              setActiveProjectId(projId);
-              setRequestProjectFilterId(projId);
+              selectCurrentProject(projId);
               setActiveRequestId(null);
-              navigateToSection('requests', { beside: true });
+              navigateToSection('requests', { beside: true, projectId: projId });
             }}
             onCreateDraftForProject={(projId) => {
-              setActiveProjectId(projId);
+              selectCurrentProject(projId);
               void handleCreateDraft(projId, undefined, true);
             }}
           />
@@ -637,14 +969,14 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
           <CalculationsSection
             projects={data.projects}
             calculations={data.calculations}
-            activeProjectId={activeProjectId}
+            activeProjectId={tab.projectId}
             canWrite={canWriteProject}
             compact={compact}
             onSaveCalculation={(c) => {
               void handleSaveCalculation(c);
             }}
             onTransferToDraft={(item, projId) => {
-              void handleCreateDraft(projId, item, true);
+              void handleCreateDraft(projId || activeProjectId || undefined, item, true);
             }}
             onOpenSelectionWithAirflow={(airflowM3h, pressurePa) => {
               setSelectionSeed((s) => ({
@@ -653,7 +985,7 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                 pressure: pressurePa,
                 key: s.key + 1,
               }));
-              navigateToSection('selection', { beside: true });
+              navigateToSection('selection', { beside: true, projectId: tab.projectId });
             }}
           />
         );
@@ -664,23 +996,26 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
             key={selectionSeed.key}
             catalog={data.catalog}
             projects={data.projects}
-            activeProjectId={activeProjectId}
+            activeProjectId={tab.projectId ?? activeProjectId}
             canWrite={canWriteProject}
             initialCategory={selectionSeed.category ?? 'all'}
             initialAirflow={selectionSeed.airflow}
             initialPressure={selectionSeed.pressure}
             onAddUnitToDraft={(item, projId) => {
-              void handleCreateDraft(projId, item, true);
+              void handleCreateDraft(projId || activeProjectId || undefined, item, true);
             }}
             onDiscussUnitInChat={(unit: VezaCatalogUnit, airflowM3h?: number, pressurePa?: number) => {
               const targetThread =
-                data.threads.find((t) => t.projectId === activeProjectId) ??
+                data.threads.find((t) => t.projectId === (tab.projectId ?? activeProjectId)) ??
                 data.threads[0];
               if (targetThread) setActiveThreadId(targetThread.id);
               setChatPrefill(
                 `Прошу проверить подбор ${unit.model} (${unit.series}) на L = ${airflowM3h ?? '—'} м³/ч${pressurePa ? `, ΔP = ${pressurePa} Па` : ' (напор уточняется)'}.`,
               );
-              navigateToSection('communication', { beside: true });
+              navigateToSection('communication', {
+                beside: true,
+                projectId: targetThread?.projectId ?? tab.projectId,
+              });
             }}
           />
         );
@@ -691,10 +1026,12 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
             requests={data.requests}
             projects={data.projects}
             activeRequestId={activeRequestId}
-            projectFilterId={requestProjectFilterId}
+            projectFilterId={tab.projectId}
             canWrite={canWriteProject}
             compact={compact}
-            onClearProjectFilter={() => setRequestProjectFilterId(null)}
+            onClearProjectFilter={() =>
+              navigateToSection('requests', { projectId: null })
+            }
             onSelectRequest={(id) => setActiveRequestId(id)}
             onCreateDraft={(projId) => {
               void handleCreateDraft(projId ?? activeProjectId ?? undefined);
@@ -714,7 +1051,10 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
               setChatPrefill(
                 `По заявке ${req.code} («${req.title}»): прошу сориентировать по габаритам и срокам подбора.`,
               );
-              navigateToSection('communication', { beside: true });
+              navigateToSection('communication', {
+                beside: true,
+                projectId: req.projectId,
+              });
             }}
           />
         );
@@ -735,25 +1075,106 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
               void handleSendMessage(threadId, text, attachment, opts);
             }}
             onOpenRequestFromChat={(reqId) => {
+              const req = data.requests.find((r) => r.id === reqId);
               setActiveRequestId(reqId);
-              navigateToSection('requests', { beside: true });
+              navigateToSection('requests', {
+                beside: true,
+                projectId: req?.projectId ?? tab.projectId,
+              });
             }}
+          />
+        );
+
+      case 'profile':
+        return (
+          <ProfileSection
+            currentUser={data.currentUser}
+            sessions={data.sessions}
+            onRefresh={() => reloadCabinet(true)}
+            onSignOut={() => {
+              void handleSignOut();
+            }}
+          />
+        );
+
+      case 'invites':
+        return (
+          <InvitesSection
+            currentUser={data.currentUser}
+            organizations={data.organizations}
+            invites={data.invites}
+            onRefresh={() => reloadCabinet(true)}
+            onOpenInviteLink={onOpenInvitePreview}
           />
         );
     }
   };
 
+  // Thin foreign-project banner rendered under pane header when tab belongs to another project (§1.1)
+  const renderForeignProjectStrip = (tab: WorkspaceTab) => {
+    if (!isForeignProjectTab(tab, activeProjectId)) return null;
+    const tabProject = tab.projectId ? projectsById.get(tab.projectId) ?? null : null;
+    const tabProjectName = tabProject
+      ? tabProject.shortName || tabProject.name
+      : 'Без проекта';
+
+    return (
+      <div
+        role="status"
+        className="shrink-0 px-4 py-1.5 bg-[var(--amber-soft)] border-b border-[var(--line)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--amber-text)]"
+      >
+        <div className="inline-flex items-center gap-2 min-w-0">
+          {tabProject ? (
+            <span
+              className="w-2 h-2 rounded-[2px] rotate-45 shrink-0"
+              style={{ backgroundColor: tabProject.color ?? 'var(--amber)' }}
+              aria-hidden="true"
+            />
+          ) : (
+            <CircleDashed className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          )}
+          <span className="truncate">
+            Это вкладка {tabProject ? `проекта «${tabProjectName}»` : 'режима «Без проекта»'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => selectCurrentProject(tab.projectId)}
+            className="px-2 py-0.5 rounded bg-[var(--surface)] border border-[var(--line-2)] text-[11px] font-semibold text-[var(--text)] hover:bg-[var(--hover)] whitespace-nowrap cursor-pointer"
+          >
+            Сделать проект текущим
+          </button>
+          {activeProject && (
+            <button
+              type="button"
+              onClick={() =>
+                navigateToSection(tab.section, { projectId: activeProject.id })
+              }
+              className="text-[11px] font-medium underline hover:opacity-80 whitespace-nowrap cursor-pointer"
+            >
+              Открыть для «{activeProject.shortName || activeProject.name}»
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   if (!visible) return null;
 
-  const currentSectionForHighlight =
-    splitOpen && activePane === 'right' ? rightSection : leftSection;
+  const canCreateProject = Boolean(data && can(data.currentUser, 'project:create'));
+  const canWriteActive = Boolean(
+    data && can(data.currentUser, 'request:write', activeProject ?? data.projects[0]),
+  );
 
   return (
     <div className="min-h-screen h-screen flex flex-col bg-[var(--desk)] text-[var(--text)] overflow-hidden">
-      {/* Top Bar — 52px single-row Flux chrome */}
+      {/* Top Bar — 52px single-row Flux chrome per docs/tz/tz-2.md §1 */}
       <header className="h-[52px] shrink-0 bg-[var(--surface)] border-b border-[var(--line)] px-3 sm:px-4 flex items-center justify-between gap-2 z-30">
-        {/* Left: Brand + Section Nav */}
-        <div className="flex items-center gap-2 min-w-0">
+        {/* Left: Brand + Primary Sections with expanding panels */}
+        <div className="flex items-center gap-1.5 min-w-0">
           <button
             type="button"
             onClick={onBackToPortal}
@@ -765,51 +1186,98 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
 
           <span className="h-4 w-px bg-[var(--line)] shrink-0" aria-hidden="true" />
 
-          {/* Desktop sections */}
+          {/* Desktop sections with dropdown panels */}
           <nav
             aria-label="Разделы кабинета"
             className="hidden lg:flex items-center gap-0.5 min-w-0"
           >
-            {SECTIONS.map((sec) => {
+            {TOP_BAR_SECTIONS.map((sec) => {
               const isActive = currentSectionForHighlight === sec.id;
               const isInOtherPane =
                 splitOpen &&
-                (leftSection === sec.id || rightSection === sec.id) &&
+                (leftTab?.section === sec.id || rightTab?.section === sec.id) &&
                 !isActive;
-              const count =
-                sec.id === 'requests'
-                  ? draftCount
-                  : sec.id === 'communication'
-                    ? unreadMessagesCount
-                    : 0;
+              const count = sec.id === 'requests' ? draftCount : 0;
+              const isDropdownOpen = sec.hasDropdown && openDropdown === sec.hasDropdown;
 
               return (
-                <button
-                  key={sec.id}
-                  type="button"
-                  onClick={() => navigateToSection(sec.id)}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[13px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    isActive
-                      ? 'bg-[var(--sel)] text-[var(--accent)] font-semibold'
-                      : isInOtherPane
-                        ? 'text-[var(--text)] bg-[var(--hover)]'
-                        : 'text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--hover)]'
-                  }`}
-                >
-                  <span>{sec.shortLabel}</span>
-                  {count > 0 && (
-                    <span
-                      className={`font-mono-tech text-[11px] font-semibold px-1.5 py-px rounded ${
-                        sec.id === 'communication'
-                          ? 'bg-[var(--accent)] text-[var(--accent-on)]'
-                          : 'bg-[var(--amber-soft)] text-[var(--amber-text)]'
-                      }`}
+                <div key={sec.id} className="relative flex items-center shrink-0">
+                  <div
+                    className={`inline-flex items-center rounded-md transition-colors ${
+                      isActive || isDropdownOpen
+                        ? 'bg-[var(--sel)] text-[var(--accent)]'
+                        : isInOtherPane
+                          ? 'bg-[var(--hover)] text-[var(--text)]'
+                          : 'text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--hover)]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenDropdown(null);
+                        navigateToSection(sec.id);
+                      }}
+                      aria-current={isActive ? 'page' : undefined}
+                      className={`inline-flex items-center gap-1.5 py-1.5 text-[13px] whitespace-nowrap cursor-pointer ${
+                        sec.hasDropdown ? 'pl-2.5 pr-1' : 'px-2.5'
+                      } ${isActive ? 'font-semibold' : 'font-medium'}`}
                     >
-                      {count}
-                    </span>
+                      <span>{sec.shortLabel}</span>
+                      {count > 0 && (
+                        <span className="font-mono-tech text-[11px] font-semibold px-1.5 py-px rounded bg-[var(--amber-soft)] text-[var(--amber-text)]">
+                          {count}
+                        </span>
+                      )}
+                    </button>
+
+                    {sec.hasDropdown && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = sec.hasDropdown!;
+                          const willOpen = openDropdown !== target;
+                          closeAllChrome();
+                          if (willOpen) setOpenDropdown(target);
+                        }}
+                        aria-label={`Меню раздела ${sec.label}`}
+                        aria-expanded={Boolean(isDropdownOpen)}
+                        aria-haspopup="menu"
+                        className="pr-1.5 pl-0.5 py-1.5 opacity-75 hover:opacity-100 cursor-pointer"
+                      >
+                        <ChevronDown className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+
+                  {isDropdownOpen && data && sec.hasDropdown && (
+                    <SectionDropdownMenu
+                      section={sec.hasDropdown}
+                      currentProject={activeProject}
+                      projects={data.projects}
+                      requests={data.requests}
+                      calculations={data.calculations}
+                      canCreateProject={canCreateProject}
+                      canWrite={canWriteActive}
+                      onClose={() => setOpenDropdown(null)}
+                      onOpenSection={navigateToSection}
+                      onSelectProject={selectCurrentProject}
+                      onCreateDraft={() => {
+                        void handleCreateDraft(activeProjectId ?? undefined);
+                      }}
+                      onOpenRequest={(reqId, projId, beside) => {
+                        setActiveRequestId(reqId);
+                        navigateToSection('requests', { beside, projectId: projId });
+                      }}
+                      onOpenSelectionCategory={(category, beside) => {
+                        setSelectionSeed((s) => ({
+                          category,
+                          key: s.key + 1,
+                        }));
+                        navigateToSection('selection', { beside });
+                      }}
+                    />
                   )}
-                </button>
+                </div>
               );
             })}
           </nav>
@@ -819,10 +1287,9 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
             <button
               type="button"
               onClick={() => {
-                setMobileNavOpen((v) => !v);
-                setProjectMenuOpen(false);
-                setProfileMenuOpen(false);
-                setNotifOpen(false);
+                const willOpen = !mobileNavOpen;
+                closeAllChrome();
+                setMobileNavOpen(willOpen);
               }}
               aria-expanded={mobileNavOpen}
               aria-haspopup="menu"
@@ -837,10 +1304,10 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
               <div
                 role="menu"
                 aria-label="Разделы кабинета"
-                className="absolute left-0 top-[calc(100%+6px)] w-56 bg-[var(--surface)] border border-[var(--line-2)] rounded-xl py-1.5 z-50"
+                className="absolute left-0 top-[calc(100%+6px)] w-60 bg-[var(--surface)] border border-[var(--line-2)] rounded-xl py-1.5 z-50"
                 style={{ boxShadow: 'var(--shadow-pop)' }}
               >
-                {SECTIONS.map((sec) => {
+                {MOBILE_PRIMARY_SECTIONS.map((sec) => {
                   const Icon = sec.icon;
                   const isActive = currentSectionForHighlight === sec.id;
                   const count =
@@ -873,37 +1340,129 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                     </button>
                   );
                 })}
+                <div className="my-1.5 border-t border-[var(--line)]" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => navigateToSection('profile')}
+                  className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
+                    currentSectionForHighlight === 'profile'
+                      ? 'bg-[var(--sel)] text-[var(--accent)] font-semibold'
+                      : 'text-[var(--text)] hover:bg-[var(--hover)]'
+                  }`}
+                >
+                  <User className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Мой профиль и устройства</span>
+                </button>
+                {data && can(data.currentUser, 'invite:read') && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => navigateToSection('invites')}
+                    className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
+                      currentSectionForHighlight === 'invites'
+                        ? 'bg-[var(--sel)] text-[var(--accent)] font-semibold'
+                        : 'text-[var(--text)] hover:bg-[var(--hover)]'
+                    }`}
+                  >
+                    <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Приглашения и организации</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
         </div>
 
-        {/* Right: Split toggle + Bell + Combined [Project | Profile] */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* Right (§1 order): [Поиск · Ctrl+K]  ✦  💬  🔔  [◆ Проект · Стадия ▾ | АК] */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Global Search (Ctrl+K) */}
           <button
             type="button"
-            onClick={() => setSplitOpen((v) => !v)}
-            aria-pressed={splitOpen}
-            title="Открыть два раздела рядом (Ctrl+\)"
-            className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap cursor-pointer ${
-              splitOpen
-                ? 'bg-[var(--sel)] border-[var(--accent)] text-[var(--accent)] font-semibold'
+            onClick={() => {
+              closeAllChrome();
+              setSearchOpen(true);
+            }}
+            aria-label="Поиск по кабинету (Ctrl+K)"
+            title="Поиск по кабинету (Ctrl+K)"
+            className="inline-flex items-center gap-1.5 h-8 px-2 xl:px-2.5 text-xs text-[var(--text-2)] hover:text-[var(--text)] bg-[var(--side)] hover:bg-[var(--hover)] border border-[var(--line)] rounded-md transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Search className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="hidden xl:inline">Поиск</span>
+            <kbd className="hidden xl:inline-block ml-1 px-1 py-px text-[10px] font-mono-tech text-[var(--text-3)] bg-[var(--surface)] border border-[var(--line)] rounded">
+              Ctrl+K
+            </kbd>
+          </button>
+
+          {/* ✦ Contextual quick actions / Assistant stub (desktop/tablet) */}
+          <div className="relative hidden sm:block">
+            <button
+              type="button"
+              onClick={() => {
+                const willOpen = !contextPopoverOpen;
+                closeAllChrome();
+                setContextPopoverOpen(willOpen);
+              }}
+              aria-label="Помощник и быстрые действия"
+              aria-expanded={contextPopoverOpen}
+              aria-haspopup="dialog"
+              title="Помощник ВЕЗА · быстрые действия"
+              className={`inline-flex items-center justify-center h-8 w-8 rounded-md border transition-colors cursor-pointer ${
+                contextPopoverOpen
+                  ? 'bg-[var(--sel)] border-[var(--accent)] text-[var(--accent)]'
+                  : 'bg-[var(--surface)] border-[var(--line)] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--hover)]'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+
+            <QuickContextPopover
+              open={contextPopoverOpen}
+              currentProject={activeProject}
+              activeSectionLabel={getSectionMeta(currentSectionForHighlight).label}
+              canWrite={canWriteActive}
+              onClose={() => setContextPopoverOpen(false)}
+              onCreateDraft={() => {
+                void handleCreateDraft(activeProjectId ?? undefined);
+              }}
+              onOpenSection={(sec, beside) => navigateToSection(sec, { beside })}
+            />
+          </div>
+
+          {/* 💬 Messages quick drawer */}
+          <button
+            type="button"
+            onClick={() => {
+              const willOpen = !messagesDrawerOpen;
+              closeAllChrome();
+              setMessagesDrawerOpen(willOpen);
+            }}
+            aria-label="Сообщения ВЕЗА"
+            aria-expanded={messagesDrawerOpen}
+            aria-haspopup="dialog"
+            title="Сообщения ВЕЗА ↔ проектировщик"
+            className={`relative inline-flex items-center justify-center h-8 w-8 rounded-md border transition-colors cursor-pointer ${
+              messagesDrawerOpen || currentSectionForHighlight === 'communication'
+                ? 'bg-[var(--sel)] border-[var(--accent)] text-[var(--accent)]'
                 : 'bg-[var(--surface)] border-[var(--line)] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--hover)]'
             }`}
           >
-            <Columns2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">Две панели</span>
+            <MessageSquare className="w-4 h-4" aria-hidden="true" />
+            {unreadMessagesCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[var(--accent)] text-[var(--accent-on)] text-[10px] font-bold font-mono-tech flex items-center justify-center">
+                {unreadMessagesCount}
+              </span>
+            )}
           </button>
 
-          {/* Notification Bell */}
+          {/* 🔔 Notifications Bell */}
           <button
             ref={bellBtnRef}
             type="button"
             onClick={() => {
-              setNotifOpen((v) => !v);
-              setProjectMenuOpen(false);
-              setProfileMenuOpen(false);
-              setMobileNavOpen(false);
+              const willOpen = !notifOpen;
+              closeAllChrome();
+              setNotifOpen(willOpen);
             }}
             aria-label="Уведомления"
             aria-expanded={notifOpen}
@@ -922,30 +1481,57 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
             )}
           </button>
 
-          {/* Combined Project + Profile control */}
+          {/* Combined [◆ Project · Stage ▾ | Profile] control */}
           {data && (
-            <div className="relative flex items-center h-8 bg-[var(--side)] border border-[var(--line)] rounded-md">
+            <div
+              className={`relative flex items-center h-8 bg-[var(--side)] rounded-md ${
+                activeProject
+                  ? 'border border-[var(--line)]'
+                  : 'border border-dashed border-[var(--line-2)]'
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => {
-                  setProjectMenuOpen((v) => !v);
-                  setProfileMenuOpen(false);
-                  setNotifOpen(false);
-                  setMobileNavOpen(false);
+                  const willOpen = !projectMenuOpen;
+                  closeAllChrome();
+                  setProjectMenuOpen(willOpen);
                 }}
+                aria-label="Меню проектов (Ctrl+P)"
                 aria-expanded={projectMenuOpen}
-                aria-haspopup="menu"
-                title={activeProject?.name ?? 'Все проекты'}
-                className="h-full inline-flex items-center gap-1.5 pl-2.5 pr-2 text-xs font-medium text-[var(--text)] hover:bg-[var(--hover)] rounded-l-md transition-colors whitespace-nowrap cursor-pointer max-w-[140px] sm:max-w-[200px]"
+                aria-haspopup="dialog"
+                title={
+                  activeProject
+                    ? `${activeProject.name} (${activeProject.stage}) · Ctrl+P`
+                    : 'Без проекта — быстрые расчёты · Ctrl+P'
+                }
+                className="h-full inline-flex items-center gap-1.5 pl-2.5 pr-2 text-xs font-medium text-[var(--text)] hover:bg-[var(--hover)] rounded-l-md transition-colors whitespace-nowrap cursor-pointer max-w-[140px] sm:max-w-[230px]"
               >
-                <span
-                  className="w-2 h-2 rounded-xs shrink-0"
-                  style={{ backgroundColor: activeProject?.color ?? 'var(--accent)' }}
-                  aria-hidden="true"
-                />
-                <span className="truncate hidden sm:inline">
-                  {activeProject?.shortName || activeProject?.name || 'Все проекты'}
-                </span>
+                {activeProject ? (
+                  <>
+                    <span
+                      className="w-2 h-2 rounded-[2px] rotate-45 shrink-0"
+                      style={{ backgroundColor: activeProject.color ?? 'var(--accent)' }}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate hidden sm:inline">
+                      {activeProject.shortName || activeProject.name}
+                    </span>
+                    <span className="hidden md:inline text-[11px] text-[var(--text-3)] shrink-0">
+                      · {activeProject.stage}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <CircleDashed
+                      className="w-3.5 h-3.5 text-[var(--text-3)] shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate hidden sm:inline text-[var(--text-2)]">
+                      Без проекта
+                    </span>
+                  </>
+                )}
                 <ChevronDown className="w-3 h-3 text-[var(--text-3)] shrink-0" aria-hidden="true" />
               </button>
 
@@ -954,10 +1540,9 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setProfileMenuOpen((v) => !v);
-                  setProjectMenuOpen(false);
-                  setNotifOpen(false);
-                  setMobileNavOpen(false);
+                  const willOpen = !profileMenuOpen;
+                  closeAllChrome();
+                  setProfileMenuOpen(willOpen);
                 }}
                 aria-label="Профиль, тема и роль"
                 aria-expanded={profileMenuOpen}
@@ -967,80 +1552,25 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                 {switchingUser ? '…' : data.currentUser.initials}
               </button>
 
-              {/* Project Switcher Dropdown */}
-              {projectMenuOpen && (
-                <div
-                  role="menu"
-                  aria-label="Выбор активного проекта"
-                  className="absolute right-0 top-[calc(100%+6px)] w-72 max-w-[calc(100vw-24px)] bg-[var(--surface)] border border-[var(--line-2)] rounded-xl py-1.5 z-50"
-                  style={{ boxShadow: 'var(--shadow-pop)' }}
-                >
-                  <div className="px-3 py-1.5 text-[11px] font-semibold text-[var(--text-3)]">
-                    Активный проект
-                  </div>
-                  {data.projects.map((p) => {
-                    const selected = p.id === activeProjectId;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={selected}
-                        onClick={() => {
-                          setActiveProjectId(p.id);
-                          setProjectMenuOpen(false);
-                        }}
-                        className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
-                          selected
-                            ? 'bg-[var(--sel)] text-[var(--text)] font-semibold'
-                            : 'text-[var(--text)] hover:bg-[var(--hover)]'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="w-2 h-2 rounded-xs shrink-0"
-                            style={{ backgroundColor: p.color ?? 'var(--accent)' }}
-                            aria-hidden="true"
-                          />
-                          <div className="min-w-0">
-                            <p className="truncate">{p.shortName || p.name}</p>
-                            <p className="text-[11px] text-[var(--text-3)] truncate">
-                              {p.stage} · {p.city}
-                            </p>
-                          </div>
-                        </div>
-                        {selected && (
-                          <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
-                        )}
-                      </button>
-                    );
-                  })}
-                  <div className="mt-1 pt-1 border-t border-[var(--line)] px-1.5 flex items-center justify-between gap-1">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setActiveProjectId(null);
-                        setProjectMenuOpen(false);
-                      }}
-                      className="px-2 py-1.5 text-xs text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--hover)] rounded-md cursor-pointer"
-                    >
-                      Все проекты
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setProjectMenuOpen(false);
-                        navigateToSection('projects');
-                      }}
-                      className="px-2 py-1.5 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)] rounded-md cursor-pointer"
-                    >
-                      Управление →
-                    </button>
-                  </div>
-                </div>
-              )}
+              {/* 400px Project Menu Popover (Ctrl+P) */}
+              <ProjectMenuPopover
+                open={projectMenuOpen}
+                projects={data.projects}
+                currentProjectId={activeProjectId}
+                pinnedProjectIds={pinnedProjectIds}
+                recentProjectIds={recentProjectIds}
+                requests={data.requests}
+                calculations={data.calculations}
+                threads={data.threads}
+                canCreateProject={canCreateProject}
+                onClose={() => setProjectMenuOpen(false)}
+                onSelectProject={selectCurrentProject}
+                onTogglePin={handleTogglePinProject}
+                onOpenProjectSection={(sec, projId) =>
+                  navigateToSection(sec, { projectId: projId })
+                }
+                onOpenNewProject={() => navigateToSection('projects')}
+              />
 
               {/* Profile, Theme & Role Switcher Dropdown */}
               {profileMenuOpen && (
@@ -1060,6 +1590,45 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                     <p className="text-[11px] font-mono-tech text-[var(--text-3)] mt-0.5">
                       {data.currentUser.email}
                     </p>
+                  </div>
+
+                  {/* Account & Access Navigation */}
+                  <div className="px-2 py-1.5 border-b border-[var(--line)] space-y-0.5">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        navigateToSection('profile');
+                      }}
+                      className={`w-full px-2.5 py-2 text-left text-xs font-medium rounded-lg flex items-center gap-2 transition-colors cursor-pointer ${
+                        currentSectionForHighlight === 'profile'
+                          ? 'bg-[var(--sel)] text-[var(--accent)] font-semibold'
+                          : 'text-[var(--text)] hover:bg-[var(--hover)]'
+                      }`}
+                    >
+                      <User className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Мой профиль и устройства</span>
+                    </button>
+
+                    {can(data.currentUser, 'invite:read') && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          navigateToSection('invites');
+                        }}
+                        className={`w-full px-2.5 py-2 text-left text-xs font-medium rounded-lg flex items-center gap-2 transition-colors cursor-pointer ${
+                          currentSectionForHighlight === 'invites'
+                            ? 'bg-[var(--sel)] text-[var(--accent)] font-semibold'
+                            : 'text-[var(--text)] hover:bg-[var(--hover)]'
+                        }`}
+                      >
+                        <UserPlus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Приглашения и организации</span>
+                      </button>
+                    )}
                   </div>
 
                   {/* Theme toggle */}
@@ -1097,12 +1666,12 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                     </div>
                   </div>
 
-                  {/* Role switcher for pilot verification */}
+                  {/* Role switcher for pilot verification (all 7 roles) */}
                   <div className="px-3.5 py-2.5 border-b border-[var(--line)]">
                     <p className="text-[11px] font-semibold text-[var(--text-3)] mb-1.5">
-                      Переключить роль (демо прав доступа)
+                      Переключить роль (7 ролей пилота)
                     </p>
-                    <div className="space-y-1">
+                    <div className="space-y-1 max-h-48 overflow-y-auto pr-0.5">
                       {data.users.map((u) => {
                         const isCurrent = u.id === data.currentUser.id;
                         return (
@@ -1133,8 +1702,8 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                     </div>
                   </div>
 
-                  {/* Footer action */}
-                  <div className="px-2 pt-1.5">
+                  {/* Footer actions */}
+                  <div className="px-2 pt-1.5 space-y-0.5">
                     <button
                       type="button"
                       role="menuitem"
@@ -1144,8 +1713,19 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                       }}
                       className="w-full px-2.5 py-2 text-left text-xs font-medium text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--hover)] rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
                     >
-                      <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                      <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>На главный сайт ВЕЗА</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        void handleSignOut();
+                      }}
+                      className="w-full px-2.5 py-2 text-left text-xs font-medium text-[var(--rose-text)] hover:bg-[var(--rose-soft)] rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Выйти из аккаунта</span>
                     </button>
                   </div>
                 </div>
@@ -1155,19 +1735,30 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
         </div>
       </header>
 
-      {/* Workspace Tabs Strip */}
-      <div className="h-9 shrink-0 bg-[var(--side)] border-b border-[var(--line)] px-3 sm:px-4 flex items-center justify-between gap-2 overflow-x-auto">
-        <div className="flex items-center gap-1 min-w-0">
-          {openTabs.map((tabId) => {
-            const meta = getSectionMeta(tabId);
+      {/* Workspace Tabs Strip — project-remembering tabs (no project selector here per §1) */}
+      <div className="h-9 shrink-0 bg-[var(--side)] border-b border-[var(--line)] px-3 sm:px-4 flex items-center justify-between gap-2 overflow-hidden">
+        <div className="flex items-center gap-1 flex-1 min-w-0 overflow-x-auto">
+          {openTabs.map((tab) => {
+            const meta = getSectionMeta(tab.section);
             const Icon = meta.icon;
-            const isFocused = currentSectionForHighlight === tabId;
+            const tabProject = tab.projectId ? projectsById.get(tab.projectId) ?? null : null;
+            const isForeign = isForeignProjectTab(tab, activeProjectId);
+            const isFocused = focusedTab?.id === tab.id;
             const isVisible =
-              leftSection === tabId || (splitOpen && rightSection === tabId);
+              leftTab?.id === tab.id || (splitOpen && rightTab?.id === tab.id);
+            const showProjectHint =
+              (sectionTabCounts.get(tab.section) ?? 0) > 1 || isForeign;
+
+            const tooltip = isProjectScopedSection(tab.section)
+              ? tabProject
+                ? `Проект: ${tabProject.name}`
+                : 'Без проекта'
+              : meta.label;
 
             return (
               <div
-                key={tabId}
+                key={tab.id}
+                title={tooltip}
                 className={`group inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs transition-colors shrink-0 ${
                   isFocused
                     ? 'bg-[var(--surface)] text-[var(--text)] font-semibold border border-[var(--line)]'
@@ -1179,23 +1770,48 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    if (splitOpen && rightSection === tabId) {
+                    if (splitOpen && rightTab?.id === tab.id) {
                       setActivePane('right');
-                    } else if (leftSection === tabId) {
+                    } else if (leftTab?.id === tab.id) {
                       setActivePane('left');
+                    } else if (splitOpen && activePane === 'right') {
+                      setRightTabId(tab.id);
                     } else {
-                      navigateToSection(tabId);
+                      setLeftTabId(tab.id);
+                      setActivePane('left');
                     }
                   }}
                   className="inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
+                  {isProjectScopedSection(tab.section) &&
+                    (tabProject ? (
+                      <span
+                        className="w-1.5 h-1.5 rounded-[1.5px] rotate-45 shrink-0"
+                        style={{ backgroundColor: tabProject.color ?? 'var(--accent)' }}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <CircleDashed
+                        className="w-3 h-3 text-[var(--text-3)] shrink-0"
+                        aria-hidden="true"
+                      />
+                    ))}
                   <Icon className="w-3.5 h-3.5 text-[var(--text-3)]" aria-hidden="true" />
                   <span>{meta.shortLabel}</span>
+                  {showProjectHint && (
+                    <span
+                      className={`text-[10px] font-normal max-w-[100px] truncate ${
+                        isForeign ? 'text-[var(--amber-text)]' : 'text-[var(--text-3)]'
+                      }`}
+                    >
+                      · {tabProject ? tabProject.shortName || tabProject.name : 'без проекта'}
+                    </span>
+                  )}
                 </button>
                 {openTabs.length > 1 && (
                   <button
                     type="button"
-                    onClick={() => handleCloseTab(tabId)}
+                    onClick={() => handleCloseTab(tab.id)}
                     aria-label={`Закрыть вкладку ${meta.label}`}
                     className="p-0.5 text-[var(--text-3)] hover:text-[var(--text)] rounded cursor-pointer"
                   >
@@ -1207,19 +1823,37 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
           })}
         </div>
 
-        {/* Active project indicator on wide screens */}
-        {activeProject && (
-          <div className="hidden md:flex items-center gap-1.5 text-[11px] text-[var(--text-3)] whitespace-nowrap shrink-0">
-            <span
-              className="w-1.5 h-1.5 rounded-full"
-              style={{ backgroundColor: activeProject.color ?? 'var(--accent)' }}
-              aria-hidden="true"
-            />
-            <span>{activeProject.shortName || activeProject.name}</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono-tech">{activeProject.stage}</span>
-          </div>
-        )}
+        {/* Right of tab strip: Dual-pane toggle (Ctrl+\) */}
+        <button
+          type="button"
+          onClick={() => {
+            if (!splitOpen) {
+              const companionSec = getSectionMeta(leftTab?.section ?? 'summary').companion;
+              const { tabs: updated, tab: compTab } = openOrFocusTab(
+                openTabs,
+                companionSec,
+                activeProjectId,
+              );
+              setOpenTabs(updated);
+              setRightTabId(compTab.id);
+              setSplitOpen(true);
+              setActivePane('right');
+            } else {
+              setSplitOpen(false);
+              setActivePane('left');
+            }
+          }}
+          aria-pressed={splitOpen}
+          title="Открыть два раздела рядом (Ctrl+\)"
+          className={`inline-flex items-center gap-1.5 h-7 px-2 text-[11px] font-medium rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            splitOpen
+              ? 'bg-[var(--sel)] border-[var(--accent)] text-[var(--accent)] font-semibold'
+              : 'bg-[var(--surface)] border-[var(--line)] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--hover)]'
+          }`}
+        >
+          <Columns2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span className="hidden sm:inline">Две панели</span>
+        </button>
       </div>
 
       {/* Action error banner */}
@@ -1244,7 +1878,7 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
       )}
 
       {/* Narrow-screen pane switcher when 2 panes are open */}
-      {splitOpen && (
+      {splitOpen && leftTab && rightTab && (
         <div className="md:hidden shrink-0 bg-[var(--surface)] border-b border-[var(--line)] px-3 py-1.5 flex items-center gap-1.5">
           <button
             type="button"
@@ -1255,7 +1889,7 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                 : 'bg-[var(--side)] text-[var(--text-2)]'
             }`}
           >
-            1 · {getSectionMeta(leftSection).shortLabel}
+            1 · {getSectionMeta(leftTab.section).shortLabel}
           </button>
           <button
             type="button"
@@ -1266,7 +1900,7 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                 : 'bg-[var(--side)] text-[var(--text-2)]'
             }`}
           >
-            2 · {getSectionMeta(rightSection).shortLabel}
+            2 · {getSectionMeta(rightTab.section).shortLabel}
           </button>
         </div>
       )}
@@ -1307,84 +1941,93 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
             className="flex-1 min-w-0 min-h-0 flex flex-row overflow-hidden"
           >
             {/* Left / Primary Pane */}
-            <section
-              aria-label={`Основная панель: ${getSectionMeta(leftSection).label}`}
-              onMouseDown={() => setActivePane('left')}
-              style={
-                splitOpen
-                  ? ({ '--pane-w': `${splitPercent}%` } as React.CSSProperties)
-                  : undefined
-              }
-              className={`flex flex-col min-w-0 min-h-0 bg-[var(--surface)] ${
-                splitOpen
-                  ? `${activePane === 'left' ? 'flex' : 'hidden md:flex'} w-full md:w-[var(--pane-w)] shrink-0`
-                  : 'flex flex-1 w-full'
-              }`}
-            >
-              {/* Active focus indicator bar */}
-              <div
-                className={`h-[2px] shrink-0 transition-colors ${
-                  !splitOpen || activePane === 'left'
-                    ? 'bg-[var(--accent)]'
-                    : 'bg-transparent'
+            {leftTab && (
+              <section
+                aria-label={`Основная панель: ${getSectionMeta(leftTab.section).label}`}
+                onMouseDown={() => setActivePane('left')}
+                style={
+                  splitOpen
+                    ? ({ '--pane-w': `${splitPercent}%` } as React.CSSProperties)
+                    : undefined
+                }
+                className={`flex flex-col min-w-0 min-h-0 bg-[var(--surface)] ${
+                  splitOpen
+                    ? `${activePane === 'left' ? 'flex' : 'hidden md:flex'} w-full md:w-[var(--pane-w)] shrink-0`
+                    : 'flex flex-1 w-full'
                 }`}
-              />
+              >
+                <div
+                  className={`h-[2px] shrink-0 transition-colors ${
+                    !splitOpen || activePane === 'left'
+                      ? 'bg-[var(--accent)]'
+                      : 'bg-transparent'
+                  }`}
+                />
 
-              {/* Pane mini-toolbar */}
-              <div className="h-9 shrink-0 px-4 border-b border-[var(--line)] bg-[var(--surface)] flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-xs font-bold text-[var(--text)] truncate">
-                    {getSectionMeta(leftSection).label}
-                  </span>
+                {/* Pane mini-toolbar */}
+                <div className="h-9 shrink-0 px-4 border-b border-[var(--line)] bg-[var(--surface)] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs font-bold text-[var(--text)] truncate">
+                      {getSectionMeta(leftTab.section).label}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {!splitOpen ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const companion = getSectionMeta(leftTab.section).companion;
+                          const { tabs: updated, tab: compTab } = openOrFocusTab(
+                            openTabs,
+                            companion,
+                            activeProjectId,
+                          );
+                          setOpenTabs(updated);
+                          setRightTabId(compTab.id);
+                          setSplitOpen(true);
+                          setActivePane('right');
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[var(--text-2)] hover:text-[var(--accent)] hover:bg-[var(--hover)] rounded transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <Columns2 className="w-3 h-3" aria-hidden="true" />
+                        <span className="hidden sm:inline">
+                          Рядом: {getSectionMeta(getSectionMeta(leftTab.section).companion).shortLabel}
+                        </span>
+                      </button>
+                    ) : (
+                      rightTab && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLeftTabId(rightTab.id);
+                            setRightTabId(leftTab.id);
+                          }}
+                          title="Поменять панели местами"
+                          aria-label="Поменять панели местами"
+                          className="p-1 text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--hover)] rounded transition-colors cursor-pointer"
+                        >
+                          <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  {!splitOpen ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const companion = getSectionMeta(leftSection).companion;
-                        setRightSection(companion);
-                        setSplitOpen(true);
-                        setOpenTabs((prev) =>
-                          prev.includes(companion) ? prev : [...prev, companion],
-                        );
-                        setActivePane('right');
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[var(--text-2)] hover:text-[var(--accent)] hover:bg-[var(--hover)] rounded transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <Columns2 className="w-3 h-3" aria-hidden="true" />
-                      <span className="hidden sm:inline">
-                        Рядом: {getSectionMeta(getSectionMeta(leftSection).companion).shortLabel}
-                      </span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLeftSection(rightSection);
-                        setRightSection(leftSection);
-                      }}
-                      title="Поменять панели местами"
-                      aria-label="Поменять панели местами"
-                      className="p-1 text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--hover)] rounded transition-colors cursor-pointer"
-                    >
-                      <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              </div>
 
-              <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-                <div className={splitOpen ? '' : 'max-w-[1200px] mx-auto'}>
-                  <ErrorBoundary key={`left-${leftSection}-${data?.currentUser.id}`}>
-                    {renderSection(leftSection, splitOpen)}
-                  </ErrorBoundary>
-                </div>
-              </div>
-            </section>
+                {/* Foreign-project strip (Step 1.2) */}
+                {renderForeignProjectStrip(leftTab)}
 
-            {/* Draggable vertical divider (desktop only when splitOpen) */}
-            {splitOpen && (
+                <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+                  <div className={splitOpen ? '' : 'max-w-[1200px] mx-auto'}>
+                    <ErrorBoundary key={`left-${leftTab.id}-${data?.currentUser.id}`}>
+                      {renderSection(leftTab, splitOpen)}
+                    </ErrorBoundary>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* Draggable vertical divider */}
+            {splitOpen && rightTab && (
               <div
                 role="separator"
                 aria-orientation="vertical"
@@ -1411,9 +2054,9 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
             )}
 
             {/* Right / Companion Pane */}
-            {splitOpen && (
+            {splitOpen && rightTab && (
               <section
-                aria-label={`Вторая панель: ${getSectionMeta(rightSection).label}`}
+                aria-label={`Вторая панель: ${getSectionMeta(rightTab.section).label}`}
                 onMouseDown={() => setActivePane('right')}
                 className={`flex-col flex-1 min-w-0 min-h-0 bg-[var(--surface)] ${
                   activePane === 'right' ? 'flex' : 'hidden md:flex'
@@ -1428,7 +2071,7 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                 <div className="h-9 shrink-0 px-4 border-b border-[var(--line)] bg-[var(--surface)] flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="text-xs font-bold text-[var(--text)] truncate">
-                      {getSectionMeta(rightSection).label}
+                      {getSectionMeta(rightTab.section).label}
                     </span>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
@@ -1447,9 +2090,12 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                   </div>
                 </div>
 
+                {/* Foreign-project strip */}
+                {renderForeignProjectStrip(rightTab)}
+
                 <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-                  <ErrorBoundary key={`right-${rightSection}-${data?.currentUser.id}`}>
-                    {renderSection(rightSection, true)}
+                  <ErrorBoundary key={`right-${rightTab.id}-${data?.currentUser.id}`}>
+                    {renderSection(rightTab, true)}
                   </ErrorBoundary>
                 </div>
               </section>
@@ -1458,7 +2104,43 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
         )}
       </main>
 
-      {/* Notifications Popover Center */}
+      {/* Global Search Modal (Ctrl+K) */}
+      {data && (
+        <GlobalSearchModal
+          open={searchOpen}
+          projects={data.projects}
+          requests={data.requests}
+          calculations={data.calculations}
+          threads={data.threads}
+          catalog={data.catalog}
+          onClose={() => setSearchOpen(false)}
+          onSelectHit={handleGlobalSearchHit}
+        />
+      )}
+
+      {/* Quick Messages Drawer (💬) */}
+      {data && (
+        <QuickMessagesDrawer
+          open={messagesDrawerOpen}
+          threads={data.threads}
+          projects={data.projects}
+          currentProjectId={activeProjectId}
+          onClose={() => setMessagesDrawerOpen(false)}
+          onOpenThread={(threadId, beside) => {
+            const thr = data.threads.find((t) => t.id === threadId);
+            void handleSelectThread(threadId);
+            navigateToSection('communication', {
+              beside,
+              projectId: thr?.projectId ?? activeProjectId,
+            });
+          }}
+          onOpenAllMessages={(beside) => {
+            navigateToSection('communication', { beside });
+          }}
+        />
+      )}
+
+      {/* Notifications Popover Center (🔔) */}
       {data && (
         <CabinetNotifications
           open={notifOpen}
