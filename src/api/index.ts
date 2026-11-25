@@ -1,0 +1,691 @@
+import type {
+  AuditEvent,
+  ChatAttachment,
+  ChatMessage,
+  ChatThread,
+  HvacProject,
+  HvacSystem,
+  Room,
+  SavedCalculation,
+  SelectionRequest,
+  UserProfile,
+  VezaCatalogUnit,
+} from '../types/hvac';
+import { evaluateItemCompleteness } from '../utils/hvacCalculations';
+import {
+  buildCabinetNotifications,
+  getNotificationCounts,
+  type CabinetNotificationItem,
+  type NotificationCounts,
+  type RawCabinetMessageSnapshot,
+  type RawCabinetRequestSnapshot,
+} from '../utils/notifications';
+import { ApiError, runMockRequest } from './client';
+import { eventLog } from './events';
+import { getDb, resetMockDb } from './mockDb';
+import { can, isVezaStaff } from './permissions';
+
+export {
+  ApiError,
+  failNextApiCallOnce,
+  getApiSimConfig,
+  setApiSimConfig,
+} from './client';
+export { can, isDesigner, isVezaStaff } from './permissions';
+export { eventLog } from './events';
+export { resetMockDb } from './mockDb';
+
+function clone<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T;
+}
+
+function resolveUser(user?: UserProfile): UserProfile {
+  const db = getDb();
+  if (user) return user;
+  const found = db.users.find((u) => u.id === db.currentUserId);
+  return found ?? db.users[0];
+}
+
+function findProject(projectId: string): HvacProject | undefined {
+  return getDb().projects.find((p) => p.id === projectId);
+}
+
+function buildRequestSnapshot(
+  req: SelectionRequest,
+  projects: HvacProject[],
+): RawCabinetRequestSnapshot {
+  const proj = projects.find((p) => p.id === req.projectId);
+  const objShort = proj?.shortName || proj?.name || 'Без проекта';
+
+  let readyPositions = 0;
+  let prelimPositions = 0;
+  let incompletePositions = 0;
+
+  for (const item of req.items) {
+    const ev = evaluateItemCompleteness(item);
+    if (ev.isCompleteForExact) readyPositions += 1;
+    else if (ev.hasMinimumAirflow) prelimPositions += 1;
+    else incompletePositions += 1;
+  }
+
+  const mappedStatus: RawCabinetRequestSnapshot['status'] =
+    req.status === 'draft'
+      ? 'draft'
+      : req.status === 'preliminary'
+        ? 'prelim'
+        : req.status === 'exact_review'
+          ? 'sent'
+          : 'closed';
+
+  const statusLabelMap: Record<SelectionRequest['status'], string> = {
+    draft: 'Черновик',
+    preliminary: 'Предварительный подбор',
+    exact_review: 'На точном подборе',
+    proposal_ready: 'ТКП готово',
+  };
+
+  return {
+    id: req.id,
+    code: req.code,
+    title: req.title,
+    objId: req.projectId,
+    objShort,
+    kind: 'Подбор оборудования',
+    status: mappedStatus,
+    statusLabel: statusLabelMap[req.status],
+    turnWho: req.turn === 'designer' ? 'вы' : req.turn === 'veza' ? 'ВЕЗА' : '—',
+    turnNote: req.turn === 'designer' ? 'дополнить и отправить' : 'в работе',
+    ver: req.revision ?? 1,
+    whenIso: req.updatedAt,
+    dueIso: req.dueAt,
+    note: req.vezaEngineerComment || req.engineerNote,
+    totalPositions: req.items.length,
+    sentPositions: req.status === 'draft' ? 0 : req.items.length,
+    readyPositions,
+    prelimPositions,
+    incompletePositions,
+  };
+}
+
+function buildMessageSnapshots(
+  threads: ChatThread[],
+  projects: HvacProject[],
+): RawCabinetMessageSnapshot[] {
+  const out: RawCabinetMessageSnapshot[] = [];
+
+  for (const thread of threads) {
+    const lastMsg = thread.messages[thread.messages.length - 1];
+    if (!lastMsg) continue;
+    const proj = projects.find((p) => p.id === thread.projectId);
+    const objShort = proj?.shortName || proj?.name || 'Проект';
+    const isVeza = lastMsg.sender === 'veza';
+    const initials =
+      lastMsg.authorInitials ||
+      lastMsg.authorName
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((p) => p[0]?.toUpperCase() || '')
+        .join('');
+
+    out.push({
+      channelKey: thread.id,
+      lastMessageId: lastMsg.id,
+      objId: thread.projectId,
+      objShort,
+      channelId: thread.id,
+      channelTitle: thread.section || thread.subject,
+      unread: thread.unreadCount,
+      authorName: lastMsg.authorName,
+      authorInitials: initials || 'ВЗ',
+      authorRole: lastMsg.authorRole || (isVeza ? thread.vezaRole : 'Проектировщик'),
+      isVezaSpecialist: isVeza,
+      whenIso: lastMsg.timestamp,
+      text: lastMsg.text,
+      hasAttachment: Boolean(lastMsg.attachment),
+      attachment: lastMsg.attachment?.label,
+    });
+  }
+
+  return out;
+}
+
+export interface CabinetBootstrapData {
+  currentUser: UserProfile;
+  users: UserProfile[];
+  projects: HvacProject[];
+  rooms: Room[];
+  systems: HvacSystem[];
+  catalog: VezaCatalogUnit[];
+  calculations: SavedCalculation[];
+  requests: SelectionRequest[];
+  threads: ChatThread[];
+  events: AuditEvent[];
+  notifications: CabinetNotificationItem[];
+  notificationCounts: NotificationCounts;
+  readRevisions: Record<string, string>;
+  dismissedRevisions: Record<string, string>;
+}
+
+function buildNotificationBundle(user: UserProfile) {
+  const db = getDb();
+  const visibleProjects = db.projects.filter((p) => can(user, 'project:read', p));
+  const visibleProjectIds = new Set(visibleProjects.map((p) => p.id));
+
+  const visibleRequests = db.requests.filter((r) => visibleProjectIds.has(r.projectId));
+  const visibleThreads = db.threads.filter((t) => visibleProjectIds.has(t.projectId));
+
+  const payload = {
+    requests: visibleRequests.map((r) => buildRequestSnapshot(r, visibleProjects)),
+    messages: buildMessageSnapshots(visibleThreads, visibleProjects),
+  };
+
+  const notifications = buildCabinetNotifications(payload, {
+    recipientRole: user.role,
+  });
+  const readRevisions = { ...(db.notificationReadByUser[user.id] ?? {}) };
+  const dismissedRevisions = { ...(db.notificationDismissedByUser[user.id] ?? {}) };
+  const notificationCounts = getNotificationCounts(
+    notifications,
+    readRevisions,
+    dismissedRevisions,
+  );
+
+  return {
+    notifications,
+    notificationCounts,
+    readRevisions,
+    dismissedRevisions,
+  };
+}
+
+export async function fetchCabinetBootstrap(actor?: UserProfile): Promise<CabinetBootstrapData> {
+  return runMockRequest('загрузка данных кабинета', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const projects = db.projects.filter((p) => can(user, 'project:read', p));
+    const projectIds = new Set(projects.map((p) => p.id));
+
+    const rooms = db.rooms.filter((r) => projectIds.has(r.projectId));
+    const systems = db.systems.filter((s) => projectIds.has(s.projectId));
+    const calculations = db.calculations.filter((c) => projectIds.has(c.projectId));
+    const requests = db.requests.filter((r) => projectIds.has(r.projectId));
+    const threads = db.threads
+      .filter((t) => projectIds.has(t.projectId))
+      .map((t) => ({
+        ...t,
+        messages: t.messages.filter(
+          (m) => !m.internal || can(user, 'internal_note:read'),
+        ),
+      }));
+
+    const events = eventLog.listVisible(user, {
+      resolveProject: findProject,
+      limit: 40,
+    });
+
+    const notifBundle = buildNotificationBundle(user);
+
+    return clone({
+      currentUser: user,
+      users: db.users,
+      projects,
+      rooms,
+      systems,
+      catalog: db.catalog,
+      calculations,
+      requests,
+      threads,
+      events,
+      ...notifBundle,
+    });
+  });
+}
+
+export async function switchCurrentUser(userId: string): Promise<CabinetBootstrapData> {
+  return runMockRequest('смена пользователя', () => {
+    const db = getDb();
+    const found = db.users.find((u) => u.id === userId);
+    if (!found) {
+      throw new ApiError('NOT_FOUND', `Пользователь ${userId} не найден.`);
+    }
+    db.currentUserId = found.id;
+    return null;
+  }).then(() => fetchCabinetBootstrap());
+}
+
+export async function fetchPortalCounts(
+  actor?: UserProfile,
+): Promise<{ drafts: number; unread: number; userLabel: string }> {
+  return runMockRequest('счётчики портала', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const visibleProjectIds = new Set(
+      db.projects.filter((p) => can(user, 'project:read', p)).map((p) => p.id),
+    );
+    const drafts = db.requests.filter(
+      (r) => visibleProjectIds.has(r.projectId) && r.status === 'draft',
+    ).length;
+    const unread = db.threads
+      .filter((t) => visibleProjectIds.has(t.projectId))
+      .reduce((acc, t) => acc + t.unreadCount, 0);
+    return {
+      drafts,
+      unread,
+      userLabel: `${user.name} · ${user.orgName}`,
+    };
+  });
+}
+
+export async function createProject(
+  input: Omit<HvacProject, 'id'>,
+  actor?: UserProfile,
+): Promise<HvacProject> {
+  return runMockRequest('создание проекта', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    if (!can(user, 'project:create')) {
+      throw new ApiError('FORBIDDEN', 'У вашей роли нет прав на создание проектов.');
+    }
+
+    const id = `proj-${Date.now()}`;
+    const shortName = input.shortName || input.name.slice(0, 26);
+    const created: HvacProject = {
+      ...input,
+      id,
+      shortName,
+      code: input.code || `2026-ОВ-${String(db.projects.length + 120)}`,
+      color: input.color || '#2B7A34',
+      orgId: input.orgId || user.orgId,
+      ownerUserId: input.ownerUserId || user.id,
+      invitedUserIds: input.invitedUserIds ?? [],
+    };
+    db.projects.unshift(created);
+
+    eventLog.record({
+      actor: user,
+      projectId: created.id,
+      entityKind: 'project',
+      entityId: created.id,
+      action: 'project.created',
+      summary: `Создан проект «${created.name}» (${created.city}, ${created.stage})`,
+      after: { name: created.name, stage: created.stage, city: created.city },
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+
+    return clone(created);
+  });
+}
+
+export async function saveCalculation(
+  input: Omit<SavedCalculation, 'id' | 'createdAt'>,
+  actor?: UserProfile,
+): Promise<SavedCalculation> {
+  return runMockRequest('сохранение расчёта', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const proj = findProject(input.projectId);
+    if (!can(user, 'calc:write', proj)) {
+      throw new ApiError('FORBIDDEN', 'Нет прав на сохранение расчёта в этот проект.');
+    }
+
+    const created: SavedCalculation = {
+      ...input,
+      id: `calc-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+    };
+    db.calculations.unshift(created);
+
+    eventLog.record({
+      actor: user,
+      projectId: created.projectId,
+      entityKind: 'calculation',
+      entityId: created.id,
+      action: 'calculation.saved',
+      summary: `Сохранён расчёт «${created.title}» (${created.summary})`,
+      after: {
+        airflowM3h: created.airflowM3h,
+        estimatedPressurePa: created.estimatedPressurePa,
+        thermalPowerKw: created.thermalPowerKw,
+      },
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+
+    return clone(created);
+  });
+}
+
+export async function createRequestDraft(
+  projectId?: string,
+  initialItem?: Omit<SelectionRequest['items'][number], 'id'>,
+  actor?: UserProfile,
+): Promise<SelectionRequest> {
+  return runMockRequest('создание черновика заявки', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const accessibleProjects = db.projects.filter((p) => can(user, 'project:read', p));
+    const targetProject =
+      accessibleProjects.find((p) => p.id === projectId) ?? accessibleProjects[0];
+
+    if (!targetProject || !can(user, 'request:write', targetProject)) {
+      throw new ApiError('FORBIDDEN', 'Нет прав на создание заявки в выбранном проекте.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const codeNumber = String(420 + db.requests.length);
+    const created: SelectionRequest = {
+      id: `req-${Date.now()}`,
+      code: `ЗВ-2026-0${codeNumber}`,
+      title: initialItem
+        ? `${targetProject.shortName || targetProject.name} — подбор ${initialItem.systemTag}`
+        : `${targetProject.shortName || targetProject.name} — новый черновик`,
+      projectId: targetProject.id,
+      status: 'draft',
+      allowPartialData: true,
+      revision: 1,
+      turn: 'designer',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      engineerNote: '',
+      items: initialItem
+        ? [{ ...initialItem, id: `item-${Date.now()}` }]
+        : [
+            {
+              id: `item-${Date.now()}`,
+              systemTag: 'П1',
+              category: 'ahu',
+              airflowM3h: undefined,
+              pressurePa: undefined,
+              heaterType: 'Уточняется',
+              execution: 'Уточняется',
+              quantity: 1,
+            },
+          ],
+    };
+
+    db.requests.unshift(created);
+
+    eventLog.record({
+      actor: user,
+      projectId: created.projectId,
+      entityKind: 'request',
+      entityId: created.id,
+      action: 'request.draft_created',
+      summary: `Создан черновик ${created.code} (${created.items.length} поз.)`,
+      after: { status: created.status, itemsCount: created.items.length },
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+
+    return clone(created);
+  });
+}
+
+export async function updateRequest(
+  updated: SelectionRequest,
+  actor?: UserProfile,
+): Promise<SelectionRequest> {
+  return runMockRequest('обновление заявки', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const idx = db.requests.findIndex((r) => r.id === updated.id);
+    if (idx === -1) {
+      throw new ApiError('NOT_FOUND', `Заявка ${updated.id} не найдена.`);
+    }
+
+    const prev = db.requests[idx];
+    const proj = findProject(updated.projectId);
+    if (!can(user, 'request:write', proj)) {
+      throw new ApiError('FORBIDDEN', 'Нет прав на изменение этой заявки.');
+    }
+
+    const statusChanged = prev.status !== updated.status;
+    const next: SelectionRequest = {
+      ...updated,
+      updatedAt: new Date().toISOString(),
+      revision: statusChanged ? (prev.revision ?? 1) + 1 : prev.revision ?? 1,
+      turn:
+        updated.status === 'exact_review'
+          ? 'veza'
+          : updated.status === 'preliminary'
+            ? isVezaStaff(user)
+              ? 'designer'
+              : 'veza'
+            : updated.status === 'draft'
+              ? 'designer'
+              : 'none',
+    };
+
+    db.requests[idx] = next;
+
+    eventLog.record({
+      actor: user,
+      projectId: next.projectId,
+      entityKind: 'request',
+      entityId: next.id,
+      action: statusChanged ? `request.status.${next.status}` : 'request.updated',
+      summary: statusChanged
+        ? `${next.code}: статус изменён (${prev.status} → ${next.status})`
+        : `${next.code}: обновлены данные заявки (${next.items.length} поз.)`,
+      before: { status: prev.status, itemsCount: prev.items.length },
+      after: { status: next.status, itemsCount: next.items.length },
+      visibility: 'all',
+      resolutionLevel: next.status === 'draft' ? 'self' : 'engineer',
+    });
+
+    return clone(next);
+  });
+}
+
+export async function deleteRequest(
+  requestId: string,
+  actor?: UserProfile,
+): Promise<void> {
+  return runMockRequest('удаление заявки', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const idx = db.requests.findIndex((r) => r.id === requestId);
+    if (idx === -1) {
+      throw new ApiError('NOT_FOUND', `Заявка ${requestId} не найдена.`);
+    }
+    const existing = db.requests[idx];
+    const proj = findProject(existing.projectId);
+    if (!can(user, 'request:write', proj)) {
+      throw new ApiError('FORBIDDEN', 'Нет прав на удаление заявки.');
+    }
+
+    db.requests.splice(idx, 1);
+
+    eventLog.record({
+      actor: user,
+      projectId: existing.projectId,
+      entityKind: 'request',
+      entityId: existing.id,
+      action: 'request.deleted',
+      summary: `Удалён черновик ${existing.code}`,
+      before: { code: existing.code, status: existing.status },
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+  });
+}
+
+export async function sendMessage(
+  threadId: string,
+  text: string,
+  attachment?: ChatAttachment,
+  options?: { internal?: boolean },
+  actor?: UserProfile,
+): Promise<ChatThread> {
+  return runMockRequest('отправка сообщения', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const thread = db.threads.find((t) => t.id === threadId);
+    if (!thread) {
+      throw new ApiError('NOT_FOUND', `Диалог ${threadId} не найден.`);
+    }
+
+    const proj = findProject(thread.projectId);
+    if (!can(user, 'project:read', proj)) {
+      throw new ApiError('FORBIDDEN', 'Нет доступа к этому проекту.');
+    }
+
+    const internal = Boolean(options?.internal);
+    if (internal && !can(user, 'internal_note:write')) {
+      throw new ApiError('FORBIDDEN', 'Внутренние заметки доступны только сотрудникам ВЕЗА.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const senderIsVeza = isVezaStaff(user);
+    const msg: ChatMessage = {
+      id: `m-${Date.now()}`,
+      sender: senderIsVeza ? 'veza' : 'user',
+      authorId: user.id,
+      authorName: user.name,
+      authorInitials: user.initials,
+      authorRole: user.roleLabel,
+      timestamp: nowIso,
+      text: text.trim(),
+      attachment,
+      internal,
+    };
+
+    thread.messages.push(msg);
+    thread.updatedAt = nowIso;
+    thread.unreadCount = 0;
+    thread.turn = internal ? thread.turn : senderIsVeza ? 'designer' : 'veza';
+
+    eventLog.record({
+      actor: user,
+      projectId: thread.projectId,
+      entityKind: 'message',
+      entityId: msg.id,
+      action: internal ? 'message.internal_note' : 'message.sent',
+      summary: internal
+        ? `Внутренняя заметка ВЕЗА в «${thread.subject}»`
+        : `${user.name}: сообщение в «${thread.subject}»`,
+      after: { threadId: thread.id, hasAttachment: Boolean(attachment) },
+      visibility: internal ? 'veza_only' : 'all',
+      resolutionLevel: 'engineer',
+    });
+
+    return clone(thread);
+  });
+}
+
+export async function markThreadRead(
+  threadId: string,
+  actor?: UserProfile,
+): Promise<void> {
+  return runMockRequest('прочтение диалога', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const thread = db.threads.find((t) => t.id === threadId);
+    if (!thread) return;
+    const proj = findProject(thread.projectId);
+    if (!can(user, 'project:read', proj)) return;
+    thread.unreadCount = 0;
+  });
+}
+
+export async function markNotificationRead(
+  item: CabinetNotificationItem,
+  actor?: UserProfile,
+): Promise<{
+  readRevisions: Record<string, string>;
+  counts: NotificationCounts;
+}> {
+  return runMockRequest('отметка уведомления прочитанным', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    if (!db.notificationReadByUser[user.id]) {
+      db.notificationReadByUser[user.id] = {};
+    }
+    db.notificationReadByUser[user.id][item.baseKey] = item.revisionKey;
+
+    const target = item.target;
+    if (target.screen === 'chat') {
+      const thread = db.threads.find((t) => t.id === target.ch);
+      if (thread) thread.unreadCount = 0;
+    }
+
+    const bundle = buildNotificationBundle(user);
+    return {
+      readRevisions: bundle.readRevisions,
+      counts: bundle.notificationCounts,
+    };
+  });
+}
+
+export async function dismissNotification(
+  item: CabinetNotificationItem,
+  actor?: UserProfile,
+): Promise<{
+  dismissedRevisions: Record<string, string>;
+  counts: NotificationCounts;
+}> {
+  return runMockRequest('скрытие уведомления', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    if (!db.notificationDismissedByUser[user.id]) {
+      db.notificationDismissedByUser[user.id] = {};
+    }
+    db.notificationDismissedByUser[user.id][item.baseKey] = item.revisionKey;
+    const bundle = buildNotificationBundle(user);
+    return {
+      dismissedRevisions: bundle.dismissedRevisions,
+      counts: bundle.notificationCounts,
+    };
+  });
+}
+
+export async function markAllNotificationsRead(
+  actor?: UserProfile,
+): Promise<{
+  readRevisions: Record<string, string>;
+  counts: NotificationCounts;
+}> {
+  return runMockRequest('прочтение всех уведомлений', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const before = buildNotificationBundle(user);
+    if (!db.notificationReadByUser[user.id]) {
+      db.notificationReadByUser[user.id] = {};
+    }
+    for (const item of before.notifications) {
+      db.notificationReadByUser[user.id][item.baseKey] = item.revisionKey;
+    }
+
+    const visibleProjectIds = new Set(
+      db.projects.filter((p) => can(user, 'project:read', p)).map((p) => p.id),
+    );
+    for (const thread of db.threads) {
+      if (visibleProjectIds.has(thread.projectId)) {
+        thread.unreadCount = 0;
+      }
+    }
+
+    eventLog.markAllRead(user, findProject);
+
+    const after = buildNotificationBundle(user);
+    return {
+      readRevisions: after.readRevisions,
+      counts: after.notificationCounts,
+    };
+  });
+}
+
+export async function listVisibleEvents(
+  projectId?: string,
+  actor?: UserProfile,
+): Promise<AuditEvent[]> {
+  return runMockRequest('лента событий', () => {
+    const user = resolveUser(actor);
+    return eventLog.listVisible(user, {
+      projectId,
+      resolveProject: findProject,
+      limit: 50,
+    });
+  });
+}

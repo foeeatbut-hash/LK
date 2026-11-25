@@ -1,10 +1,13 @@
+export * from './domain';
+
 export type AppView = 'portal' | 'account';
 
 export type WorkspaceSection =
+  | 'summary'
+  | 'projects'
   | 'calculations'
   | 'selection'
   | 'requests'
-  | 'projects'
   | 'communication';
 
 export type LayoutVariant = 'split' | 'focus-drawer' | 'single';
@@ -56,8 +59,11 @@ export interface SelectionRequest {
   projectId: string;
   status: RequestStatus;
   allowPartialData: boolean;
-  updatedAt: string;
-  createdAt: string;
+  updatedAt: string; // ISO 8601
+  createdAt: string; // ISO 8601
+  revision?: number;
+  turn?: 'designer' | 'veza' | 'none';
+  dueAt?: string; // ISO 8601
   engineerNote: string;
   vezaEngineerComment?: string;
   items: RequestEquipmentItem[];
@@ -68,7 +74,7 @@ export interface SavedCalculation {
   title: string;
   kind: 'duct' | 'heater' | 'room';
   projectId: string;
-  createdAt: string;
+  createdAt: string; // ISO 8601
   airflowM3h: number;
   estimatedPressurePa?: number;
   thermalPowerKw?: number;
@@ -79,17 +85,23 @@ export interface SavedCalculation {
 export interface HvacProject {
   id: string;
   name: string;
+  shortName?: string;
+  code?: string;
+  color?: string;
+  orgId?: string;
+  ownerUserId?: string;
+  invitedUserIds?: string[];
   city: string;
   stage: 'Стадия П' | 'Стадия РД' | 'Тендер' | 'Реконструкция';
   winterDesignTempC: number;
-  deadline: string;
+  deadline: string; // ISO date or display date
   curatorName: string;
   systemsSummary: string[];
   description: string;
 }
 
 export interface ChatAttachment {
-  type: 'request' | 'calculation';
+  type: 'request' | 'calculation' | 'file';
   refId: string;
   label: string;
   meta: string;
@@ -98,22 +110,28 @@ export interface ChatAttachment {
 export interface ChatMessage {
   id: string;
   sender: 'user' | 'veza';
+  authorId?: string;
   authorName: string;
-  timestamp: string;
+  authorInitials?: string;
+  authorRole?: string;
+  timestamp: string; // ISO 8601
   text: string;
   attachment?: ChatAttachment;
+  internal?: boolean;
 }
 
 export interface ChatThread {
   id: string;
   projectId: string;
   requestId?: string;
+  section?: 'ОВиК' | 'КИПиА' | 'Холод' | 'ДУ' | 'Менеджер' | 'КП';
   subject: string;
   vezaSpecialist: string;
   vezaRole: string;
   vezaPhoneExt: string;
   unreadCount: number;
-  updatedAt: string;
+  updatedAt: string; // ISO 8601
+  turn?: 'designer' | 'veza' | 'none';
   messages: ChatMessage[];
 }
 
@@ -132,4 +150,14 @@ export interface VezaCatalogUnit {
   executionOptions: string[];
   bimFormats: string[];
   summary: string;
+}
+
+export interface CabinetNavigationIntent {
+  section?: WorkspaceSection;
+  rightSection?: WorkspaceSection;
+  split?: boolean;
+  projectId?: string;
+  requestId?: string;
+  threadId?: string;
+  preserveIfLoaded?: boolean;
 }

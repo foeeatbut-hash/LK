@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   BookmarkPlus,
   Check,
   Flame,
   Home,
+  Lock,
   Wind,
 } from 'lucide-react';
 import {
@@ -12,6 +13,7 @@ import {
   calculateDuctSizing,
   calculateRoomAirExchange,
 } from '../../utils/hvacCalculations';
+import { formatRelativeTimeRu } from '../../utils/timeFormat';
 import type {
   EquipmentCategory,
   HvacProject,
@@ -22,6 +24,8 @@ import type {
 interface CalculationsSectionProps {
   projects: HvacProject[];
   calculations: SavedCalculation[];
+  activeProjectId?: string | null;
+  canWrite?: boolean;
   compact?: boolean;
   onSaveCalculation: (calc: Omit<SavedCalculation, 'id' | 'createdAt'>) => void;
   onTransferToDraft: (
@@ -34,18 +38,33 @@ interface CalculationsSectionProps {
 
 type CalcMode = 'duct' | 'heater' | 'room';
 
+const INPUT_CLASS =
+  'w-full h-9 px-3 text-sm bg-[var(--surface)] border border-[var(--line-2)] rounded-lg text-[var(--text)] placeholder:text-[var(--text-3)] focus:outline-none focus:border-[var(--accent)] transition-colors';
+
 export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
   projects,
   calculations,
+  activeProjectId,
+  canWrite = true,
   compact = false,
   onSaveCalculation,
   onTransferToDraft,
   onOpenSelectionWithAirflow,
 }) => {
   const [mode, setMode] = useState<CalcMode>('duct');
-  const [projectId, setProjectId] = useState<string>(projects[0]?.id ?? '');
+  const [projectId, setProjectId] = useState<string>(
+    activeProjectId || projects[0]?.id || '',
+  );
   const [systemTag, setSystemTag] = useState<string>('П1');
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (activeProjectId && projects.some((p) => p.id === activeProjectId)) {
+      setProjectId(activeProjectId);
+    } else if (!projects.some((p) => p.id === projectId) && projects[0]) {
+      setProjectId(projects[0].id);
+    }
+  }, [activeProjectId, projects, projectId]);
 
   // Duct calculator state
   const [airflowStr, setAirflowStr] = useState<string>('6500');
@@ -117,7 +136,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
   };
 
   const handleSave = () => {
-    if (activeAirflow <= 0) return;
+    if (!canWrite || activeAirflow <= 0 || !projectId) return;
 
     if (mode === 'duct') {
       onSaveCalculation({
@@ -169,7 +188,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
   };
 
   const handleTransfer = (transferMode: 'without-pressure' | 'with-pressure') => {
-    if (activeAirflow <= 0) return;
+    if (!canWrite || activeAirflow <= 0 || !projectId) return;
 
     const category: EquipmentCategory = 'ahu';
     const item: Omit<RequestEquipmentItem, 'id'> = {
@@ -204,7 +223,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
         <div
           role="tablist"
           aria-label="Тип инженерного расчёта"
-          className="flex flex-wrap sm:inline-flex items-center p-1 bg-slate-100 rounded-lg gap-1 w-full sm:w-auto"
+          className="flex flex-wrap sm:inline-flex items-center p-1 bg-[var(--side)] border border-[var(--line)] rounded-lg gap-1 w-full sm:w-auto"
         >
           <button
             type="button"
@@ -213,8 +232,8 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
             onClick={() => setMode('duct')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
               mode === 'duct'
-                ? 'bg-white text-[#0C2419] shadow-xs'
-                : 'text-slate-600 hover:text-[#0C2419]'
+                ? 'bg-[var(--surface)] text-[var(--text)] shadow-xs border border-[var(--line)]'
+                : 'text-[var(--text-2)] hover:text-[var(--text)] border border-transparent'
             }`}
           >
             <Wind className="w-3.5 h-3.5" aria-hidden="true" />
@@ -227,8 +246,8 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
             onClick={() => setMode('heater')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
               mode === 'heater'
-                ? 'bg-white text-[#0C2419] shadow-xs'
-                : 'text-slate-600 hover:text-[#0C2419]'
+                ? 'bg-[var(--surface)] text-[var(--text)] shadow-xs border border-[var(--line)]'
+                : 'text-[var(--text-2)] hover:text-[var(--text)] border border-transparent'
             }`}
           >
             <Flame className="w-3.5 h-3.5" aria-hidden="true" />
@@ -241,8 +260,8 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
             onClick={() => setMode('room')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
               mode === 'room'
-                ? 'bg-white text-[#0C2419] shadow-xs'
-                : 'text-slate-600 hover:text-[#0C2419]'
+                ? 'bg-[var(--surface)] text-[var(--text)] shadow-xs border border-[var(--line)]'
+                : 'text-[var(--text-2)] hover:text-[var(--text)] border border-transparent'
             }`}
           >
             <Home className="w-3.5 h-3.5" aria-hidden="true" />
@@ -250,23 +269,32 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
           </button>
         </div>
 
-        {feedback && (
-          <span
-            role="status"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700"
-          >
-            <Check className="w-3.5 h-3.5" aria-hidden="true" />
-            {feedback}
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          {!canWrite && (
+            <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-3)]">
+              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+              Режим просмотра
+            </span>
+          )}
+          {feedback && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--green-text)]"
+            >
+              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+              {feedback}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Common binding row: Project + System Tag */}
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pb-4 border-b border-slate-200/80">
+      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pb-4 border-b border-[var(--line)]">
         <div className="sm:col-span-8">
           <label
             htmlFor="calc-project"
-            className="block text-xs font-medium text-slate-600 mb-1"
+            className="block text-xs font-medium text-[var(--text-2)] mb-1"
           >
             Объект / проект
           </label>
@@ -274,7 +302,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
             id="calc-project"
             value={projectId}
             onChange={(e) => setProjectId(e.target.value)}
-            className="w-full h-9 px-3 text-sm bg-white border border-slate-300 rounded-lg text-[#102119] focus:outline-none focus:border-[#007A3D]"
+            className={INPUT_CLASS}
           >
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
@@ -286,7 +314,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
         <div className="sm:col-span-4">
           <label
             htmlFor="calc-system-tag"
-            className="block text-xs font-medium text-slate-600 mb-1"
+            className="block text-xs font-medium text-[var(--text-2)] mb-1"
           >
             Марка системы
           </label>
@@ -296,7 +324,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
             value={systemTag}
             onChange={(e) => setSystemTag(e.target.value)}
             placeholder="П1, В2, ПД1"
-            className="w-full h-9 px-3 text-sm bg-white border border-slate-300 rounded-lg text-[#102119] focus:outline-none focus:border-[#007A3D]"
+            className={INPUT_CLASS}
           />
         </div>
       </div>
@@ -309,7 +337,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
             <div>
               <label
                 htmlFor="calc-airflow"
-                className="block text-xs font-medium text-slate-600 mb-1"
+                className="block text-xs font-medium text-[var(--text-2)] mb-1"
               >
                 Расход воздуха L, м³/ч
               </label>
@@ -320,7 +348,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                 step={100}
                 value={airflowStr}
                 onChange={(e) => setAirflowStr(e.target.value)}
-                className="w-full h-10 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg text-[#102119] focus:outline-none focus:border-[#007A3D]"
+                className={`${INPUT_CLASS} h-10 font-mono-tech`}
               />
             </div>
           )}
@@ -333,8 +361,8 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                   onClick={() => setDuctShape('rectangular')}
                   className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
                     ductShape === 'rectangular'
-                      ? 'bg-[#007A3D]/8 border-[#007A3D] text-[#007A3D]'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                      ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]'
+                      : 'bg-[var(--surface)] border-[var(--line)] text-[var(--text-2)] hover:bg-[var(--hover)]'
                   }`}
                 >
                   Прямоугольный A×B
@@ -344,8 +372,8 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                   onClick={() => setDuctShape('round')}
                   className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
                     ductShape === 'round'
-                      ? 'bg-[#007A3D]/8 border-[#007A3D] text-[#007A3D]'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                      ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]'
+                      : 'bg-[var(--surface)] border-[var(--line)] text-[var(--text-2)] hover:bg-[var(--hover)]'
                   }`}
                 >
                   Круглый ØD
@@ -357,7 +385,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                   <div>
                     <label
                       htmlFor="duct-width"
-                      className="block text-xs font-medium text-slate-600 mb-1"
+                      className="block text-xs font-medium text-[var(--text-2)] mb-1"
                     >
                       Ширина A, мм
                     </label>
@@ -367,13 +395,13 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                       step={50}
                       value={widthStr}
                       onChange={(e) => setWidthStr(e.target.value)}
-                      className="w-full h-9 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg"
+                      className={`${INPUT_CLASS} font-mono-tech`}
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="duct-height"
-                      className="block text-xs font-medium text-slate-600 mb-1"
+                      className="block text-xs font-medium text-[var(--text-2)] mb-1"
                     >
                       Высота B, мм
                     </label>
@@ -383,7 +411,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                       step={50}
                       value={heightStr}
                       onChange={(e) => setHeightStr(e.target.value)}
-                      className="w-full h-9 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg"
+                      className={`${INPUT_CLASS} font-mono-tech`}
                     />
                   </div>
                 </div>
@@ -391,7 +419,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                 <div>
                   <label
                     htmlFor="duct-diameter"
-                    className="block text-xs font-medium text-slate-600 mb-1"
+                    className="block text-xs font-medium text-[var(--text-2)] mb-1"
                   >
                     Диаметр ØD, мм
                   </label>
@@ -401,7 +429,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                     step={25}
                     value={diameterStr}
                     onChange={(e) => setDiameterStr(e.target.value)}
-                    className="w-full h-9 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg"
+                    className={`${INPUT_CLASS} font-mono-tech`}
                   />
                 </div>
               )}
@@ -410,7 +438,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                 <div>
                   <label
                     htmlFor="duct-length"
-                    className="block text-xs font-medium text-slate-600 mb-1"
+                    className="block text-xs font-medium text-[var(--text-2)] mb-1"
                   >
                     Длина трассы, м
                   </label>
@@ -420,13 +448,13 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                     min={1}
                     value={lengthStr}
                     onChange={(e) => setLengthStr(e.target.value)}
-                    className="w-full h-9 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg"
+                    className={`${INPUT_CLASS} font-mono-tech`}
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="duct-kms"
-                    className="block text-xs font-medium text-slate-600 mb-1"
+                    className="block text-xs font-medium text-[var(--text-2)] mb-1"
                   >
                     Доля КМС (0.3–0.8)
                   </label>
@@ -438,7 +466,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                     max={2}
                     value={localRatioStr}
                     onChange={(e) => setLocalRatioStr(e.target.value)}
-                    className="w-full h-9 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg"
+                    className={`${INPUT_CLASS} font-mono-tech`}
                   />
                 </div>
               </div>
@@ -450,7 +478,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
               <div>
                 <label
                   htmlFor="heater-tout"
-                  className="block text-xs font-medium text-slate-600 mb-1"
+                  className="block text-xs font-medium text-[var(--text-2)] mb-1"
                 >
                   t° наружная, °C
                 </label>
@@ -459,13 +487,13 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                   type="number"
                   value={outdoorTempStr}
                   onChange={(e) => setOutdoorTempStr(e.target.value)}
-                  className="w-full h-9 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg"
+                  className={`${INPUT_CLASS} font-mono-tech`}
                 />
               </div>
               <div>
                 <label
                   htmlFor="heater-tsup"
-                  className="block text-xs font-medium text-slate-600 mb-1"
+                  className="block text-xs font-medium text-[var(--text-2)] mb-1"
                 >
                   t° приточная, °C
                 </label>
@@ -474,13 +502,13 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                   type="number"
                   value={supplyTempStr}
                   onChange={(e) => setSupplyTempStr(e.target.value)}
-                  className="w-full h-9 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg"
+                  className={`${INPUT_CLASS} font-mono-tech`}
                 />
               </div>
               <div>
                 <label
                   htmlFor="heater-wsup"
-                  className="block text-xs font-medium text-slate-600 mb-1"
+                  className="block text-xs font-medium text-[var(--text-2)] mb-1"
                 >
                   Подача воды, °C
                 </label>
@@ -489,13 +517,13 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                   type="number"
                   value={waterSupplyStr}
                   onChange={(e) => setWaterSupplyStr(e.target.value)}
-                  className="w-full h-9 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg"
+                  className={`${INPUT_CLASS} font-mono-tech`}
                 />
               </div>
               <div>
                 <label
                   htmlFor="heater-wret"
-                  className="block text-xs font-medium text-slate-600 mb-1"
+                  className="block text-xs font-medium text-[var(--text-2)] mb-1"
                 >
                   Обратка воды, °C
                 </label>
@@ -504,7 +532,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                   type="number"
                   value={waterReturnStr}
                   onChange={(e) => setWaterReturnStr(e.target.value)}
-                  className="w-full h-9 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg"
+                  className={`${INPUT_CLASS} font-mono-tech`}
                 />
               </div>
             </div>
@@ -515,7 +543,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
               <div>
                 <label
                   htmlFor="room-area"
-                  className="block text-xs font-medium text-slate-600 mb-1"
+                  className="block text-xs font-medium text-[var(--text-2)] mb-1"
                 >
                   Площадь S, м²
                 </label>
@@ -524,13 +552,13 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                   type="number"
                   value={areaStr}
                   onChange={(e) => setAreaStr(e.target.value)}
-                  className="w-full h-9 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg"
+                  className={`${INPUT_CLASS} font-mono-tech`}
                 />
               </div>
               <div>
                 <label
                   htmlFor="room-height"
-                  className="block text-xs font-medium text-slate-600 mb-1"
+                  className="block text-xs font-medium text-[var(--text-2)] mb-1"
                 >
                   Высота H, м
                 </label>
@@ -540,13 +568,13 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                   step={0.1}
                   value={roomHeightStr}
                   onChange={(e) => setRoomHeightStr(e.target.value)}
-                  className="w-full h-9 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg"
+                  className={`${INPUT_CLASS} font-mono-tech`}
                 />
               </div>
               <div>
                 <label
                   htmlFor="room-ach"
-                  className="block text-xs font-medium text-slate-600 mb-1"
+                  className="block text-xs font-medium text-[var(--text-2)] mb-1"
                 >
                   Кратность, 1/ч
                 </label>
@@ -556,13 +584,13 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                   step={0.5}
                   value={achStr}
                   onChange={(e) => setAchStr(e.target.value)}
-                  className="w-full h-9 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg"
+                  className={`${INPUT_CLASS} font-mono-tech`}
                 />
               </div>
               <div>
                 <label
                   htmlFor="room-people"
-                  className="block text-xs font-medium text-slate-600 mb-1"
+                  className="block text-xs font-medium text-[var(--text-2)] mb-1"
                 >
                   Людей (60 м³/ч)
                 </label>
@@ -571,7 +599,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                   type="number"
                   value={peopleStr}
                   onChange={(e) => setPeopleStr(e.target.value)}
-                  className="w-full h-9 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg"
+                  className={`${INPUT_CLASS} font-mono-tech`}
                 />
               </div>
             </div>
@@ -580,23 +608,33 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
 
         {/* Live Output Panel */}
         <div
-          className={`${compact ? '' : 'xl:col-span-6'} bg-[#F7FAF8] border border-slate-200 rounded-xl p-4 flex flex-col justify-between gap-4`}
+          className={`${compact ? '' : 'xl:col-span-6'} bg-[var(--side)] border border-[var(--line)] rounded-xl p-4 flex flex-col justify-between gap-4`}
         >
           {mode === 'duct' && (
             <div className="space-y-3">
-              <div className="flex items-baseline justify-between">
-                <span className="text-xs font-semibold text-slate-500">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-xs font-semibold text-[var(--text-2)]">
                   Результаты аэродинамики
                 </span>
                 <span
-                  className={`text-xs font-semibold ${
+                  className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
                     ductResult.velocityVerdict === 'optimal'
-                      ? 'text-emerald-700'
+                      ? 'text-[var(--green-text)]'
                       : ductResult.velocityVerdict === 'high'
-                        ? 'text-red-700'
-                        : 'text-amber-700'
+                        ? 'text-[var(--rose-text)]'
+                        : 'text-[var(--amber-text)]'
                   }`}
                 >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      ductResult.velocityVerdict === 'optimal'
+                        ? 'bg-[var(--green)]'
+                        : ductResult.velocityVerdict === 'high'
+                          ? 'bg-[var(--rose)]'
+                          : 'bg-[var(--amber)]'
+                    }`}
+                    aria-hidden="true"
+                  />
                   {ductResult.velocityVerdict === 'optimal'
                     ? 'Скорость в норме'
                     : ductResult.velocityVerdict === 'high'
@@ -607,31 +645,31 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
 
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <div>
-                  <p className="text-xs text-slate-500">Скорость воздуха</p>
-                  <p className="text-xl font-bold font-mono-tech text-[#0C2419]">
+                  <p className="text-xs text-[var(--text-3)]">Скорость воздуха</p>
+                  <p className="text-xl font-bold font-mono-tech text-[var(--text)]">
                     {ductResult.actualVelocityMs} м/с
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500">Ориент. напор сети ΔP</p>
-                  <p className="text-xl font-bold font-mono-tech text-[#007A3D]">
+                  <p className="text-xs text-[var(--text-3)]">Ориент. напор сети ΔP</p>
+                  <p className="text-xl font-bold font-mono-tech text-[var(--accent)]">
                     {ductResult.estimatedNetworkPressurePa} Па
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500">Удельные потери R</p>
-                  <p className="text-sm font-semibold font-mono-tech text-slate-800">
+                  <p className="text-xs text-[var(--text-3)]">Удельные потери R</p>
+                  <p className="text-sm font-semibold font-mono-tech text-[var(--text)]">
                     {ductResult.specificFrictionPaPerM} Па/м
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500">Эквивалентный Ø</p>
-                  <p className="text-sm font-semibold font-mono-tech text-slate-800">
+                  <p className="text-xs text-[var(--text-3)]">Эквивалентный Ø</p>
+                  <p className="text-sm font-semibold font-mono-tech text-[var(--text)]">
                     {ductResult.equivalentDiameterMm} мм ({ductResult.crossSectionM2} м²)
                   </p>
                 </div>
               </div>
-              <p className="text-xs text-slate-600 pt-2 border-t border-slate-200/80">
+              <p className="text-xs text-[var(--text-2)] pt-2 border-t border-[var(--line)]">
                 {ductResult.velocityAdvice}
               </p>
             </div>
@@ -639,31 +677,31 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
 
           {mode === 'heater' && (
             <div className="space-y-3">
-              <span className="text-xs font-semibold text-slate-500">
+              <span className="text-xs font-semibold text-[var(--text-2)]">
                 Тепловой расчёт калорифера
               </span>
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <div>
-                  <p className="text-xs text-slate-500">Тепловая мощность Q</p>
-                  <p className="text-xl font-bold font-mono-tech text-[#007A3D]">
+                  <p className="text-xs text-[var(--text-3)]">Тепловая мощность Q</p>
+                  <p className="text-xl font-bold font-mono-tech text-[var(--accent)]">
                     {heaterResult.thermalPowerKw} кВт
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500">Расход воды Gw</p>
-                  <p className="text-xl font-bold font-mono-tech text-[#0C2419]">
+                  <p className="text-xs text-[var(--text-3)]">Расход воды Gw</p>
+                  <p className="text-xl font-bold font-mono-tech text-[var(--text)]">
                     {heaterResult.waterFlowM3h} м³/ч
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500">Перепад Δt воздуха</p>
-                  <p className="text-sm font-semibold font-mono-tech text-slate-800">
+                  <p className="text-xs text-[var(--text-3)]">Перепад Δt воздуха</p>
+                  <p className="text-sm font-semibold font-mono-tech text-[var(--text)]">
                     {heaterResult.deltaTempC} °C
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500">Массовый расход</p>
-                  <p className="text-sm font-semibold font-mono-tech text-slate-800">
+                  <p className="text-xs text-[var(--text-3)]">Массовый расход</p>
+                  <p className="text-sm font-semibold font-mono-tech text-[var(--text)]">
                     {heaterResult.massFlowKgPerS} кг/с
                   </p>
                 </div>
@@ -673,31 +711,31 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
 
           {mode === 'room' && (
             <div className="space-y-3">
-              <span className="text-xs font-semibold text-slate-500">
+              <span className="text-xs font-semibold text-[var(--text-2)]">
                 Требуемый воздухообмен
               </span>
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <div>
-                  <p className="text-xs text-slate-500">Расчётный расход L</p>
-                  <p className="text-xl font-bold font-mono-tech text-[#007A3D]">
+                  <p className="text-xs text-[var(--text-3)]">Расчётный расход L</p>
+                  <p className="text-xl font-bold font-mono-tech text-[var(--accent)]">
                     {roomResult.recommendedAirflowM3h.toLocaleString('ru-RU')} м³/ч
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500">Объём помещения</p>
-                  <p className="text-xl font-bold font-mono-tech text-[#0C2419]">
+                  <p className="text-xs text-[var(--text-3)]">Объём помещения</p>
+                  <p className="text-xl font-bold font-mono-tech text-[var(--text)]">
                     {roomResult.volumeM3} м³
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500">По кратности</p>
-                  <p className="text-sm font-semibold font-mono-tech text-slate-800">
+                  <p className="text-xs text-[var(--text-3)]">По кратности</p>
+                  <p className="text-sm font-semibold font-mono-tech text-[var(--text)]">
                     {roomResult.byAchM3h.toLocaleString('ru-RU')} м³/ч
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500">По числу людей</p>
-                  <p className="text-sm font-semibold font-mono-tech text-slate-800">
+                  <p className="text-xs text-[var(--text-3)]">По числу людей</p>
+                  <p className="text-sm font-semibold font-mono-tech text-[var(--text)]">
                     {roomResult.byPeopleM3h.toLocaleString('ru-RU')} м³/ч
                   </p>
                 </div>
@@ -706,21 +744,23 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
           )}
 
           {/* Action buttons connecting Calculation -> Draft Request / Selection */}
-          <div className="pt-3 border-t border-slate-200 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => handleTransfer('without-pressure')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#007A3D] hover:bg-[#006331] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <span>В черновик заявки (без напора)</span>
-              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
+          <div className="pt-3 border-t border-[var(--line)] flex flex-wrap gap-2">
+            {canWrite && (
+              <button
+                type="button"
+                onClick={() => handleTransfer('without-pressure')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[var(--accent-on)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <span>В черновик заявки (без напора)</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
 
-            {mode === 'duct' && (
+            {canWrite && mode === 'duct' && (
               <button
                 type="button"
                 onClick={() => handleTransfer('with-pressure')}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#0C2419] bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[var(--text)] bg-[var(--surface)] hover:bg-[var(--hover)] border border-[var(--line-2)] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
               >
                 <span>В черновик с ΔP ({ductResult.estimatedNetworkPressurePa} Па)</span>
               </button>
@@ -729,19 +769,21 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
             <button
               type="button"
               onClick={() => onOpenSelectionWithAirflow(activeAirflow, undefined)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#007A3D] bg-[#007A3D]/8 hover:bg-[#007A3D]/15 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[var(--accent)] bg-[var(--accent-soft)] hover:bg-[var(--sel)] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
             >
               <span>Подобрать в ВЕЗА</span>
             </button>
 
-            <button
-              type="button"
-              onClick={handleSave}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-200/70 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Сохранить</span>
-            </button>
+            {canWrite && (
+              <button
+                type="button"
+                onClick={handleSave}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--hover)] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Сохранить</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -749,60 +791,65 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
       {/* Saved calculations table */}
       <div className="pt-2">
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-bold text-[#0C2419]">
+          <h3 className="text-sm font-bold text-[var(--text)]">
             Журнал сохранённых расчётов ({calculations.length})
           </h3>
-          <span className="text-xs text-slate-500">Связаны с проектами и заявками</span>
+          <span className="text-xs text-[var(--text-3)]">Связаны с проектами и заявками</span>
         </div>
 
         {calculations.length === 0 ? (
-          <div className="p-6 text-center bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-500">
+          <div className="p-6 text-center bg-[var(--side)] border border-[var(--line)] rounded-xl text-sm text-[var(--text-2)]">
             Сохранённых расчётов пока нет. Выполните расчёт выше и нажмите «Сохранить».
           </div>
         ) : (
-          <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
-            <div className="divide-y divide-slate-200">
+          <div className="border border-[var(--line)] rounded-xl overflow-hidden bg-[var(--surface)]">
+            <div className="divide-y divide-[var(--line)]">
               {calculations.map((calc) => {
                 const proj = projects.find((p) => p.id === calc.projectId);
                 return (
                   <div
                     key={calc.id}
-                    className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                    className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[var(--hover)] transition-colors"
                   >
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[#0C2419] truncate">
+                      <p className="text-sm font-semibold text-[var(--text)] truncate">
                         {calc.title}
                       </p>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        {proj?.name ?? 'Без проекта'} · {calc.createdAt}
+                      <p className="text-xs text-[var(--text-3)] mt-0.5">
+                        {proj?.name ?? 'Без проекта'} ·{' '}
+                        <span className="font-mono-tech">
+                          {formatRelativeTimeRu(calc.createdAt)}
+                        </span>
                       </p>
-                      <p className="text-xs font-mono-tech text-slate-700 mt-1">
+                      <p className="text-xs font-mono-tech text-[var(--text-2)] mt-1">
                         L = {calc.airflowM3h.toLocaleString('ru-RU')} м³/ч · {calc.summary}
                       </p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onTransferToDraft(
-                            {
-                              systemTag: calc.title.slice(0, 12),
-                              category: 'ahu',
-                              airflowM3h: calc.airflowM3h,
-                              pressurePa: undefined,
-                              execution: 'Уточняется',
-                              heaterType: 'Уточняется',
-                              quantity: 1,
-                              notes: `Из журнала расчётов: ${calc.summary}`,
-                            },
-                            calc.projectId,
-                            'without-pressure',
-                          )
-                        }
-                        className="px-2.5 py-1.5 text-xs font-semibold text-[#007A3D] hover:bg-[#007A3D]/10 rounded-md transition-colors whitespace-nowrap cursor-pointer"
-                      >
-                        В черновик
-                      </button>
+                      {canWrite && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onTransferToDraft(
+                              {
+                                systemTag: calc.title.slice(0, 12),
+                                category: 'ahu',
+                                airflowM3h: calc.airflowM3h,
+                                pressurePa: undefined,
+                                execution: 'Уточняется',
+                                heaterType: 'Уточняется',
+                                quantity: 1,
+                                notes: `Из журнала расчётов: ${calc.summary}`,
+                              },
+                              calc.projectId,
+                              'without-pressure',
+                            )
+                          }
+                          className="px-2.5 py-1.5 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)] rounded-md transition-colors whitespace-nowrap cursor-pointer"
+                        >
+                          В черновик
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() =>
@@ -811,7 +858,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                             calc.estimatedPressurePa,
                           )
                         }
-                        className="px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-md transition-colors whitespace-nowrap cursor-pointer"
+                        className="px-2.5 py-1.5 text-xs font-medium text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--hover)] rounded-md transition-colors whitespace-nowrap cursor-pointer"
                       >
                         Подобрать
                       </button>

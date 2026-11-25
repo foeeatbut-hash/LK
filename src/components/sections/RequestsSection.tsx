@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   Clock,
   FilePenLine,
+  Lock,
   MessageSquare,
   Plus,
   Search,
@@ -17,6 +18,7 @@ import {
   evaluateRequestCompleteness,
   formatCategoryShort,
 } from '../../utils/hvacCalculations';
+import { formatDateTimeRu, formatRelativeTimeRu } from '../../utils/timeFormat';
 import type {
   EquipmentCategory,
   ExecutionType,
@@ -32,6 +34,7 @@ interface RequestsSectionProps {
   projects: HvacProject[];
   activeRequestId: string | null;
   projectFilterId?: string | null;
+  canWrite?: boolean;
   compact?: boolean;
   onClearProjectFilter?: () => void;
   onSelectRequest: (id: string | null) => void;
@@ -43,26 +46,30 @@ interface RequestsSectionProps {
 
 const STATUS_META: Record<
   RequestStatus,
-  { label: string; colorClass: string; shortDesc: string }
+  { label: string; textClass: string; dotClass: string; shortDesc: string }
 > = {
   draft: {
     label: 'Черновик',
-    colorClass: 'text-amber-700',
+    textClass: 'text-[var(--amber-text)]',
+    dotClass: 'bg-[var(--amber)]',
     shortDesc: 'Можно дополнять поэтапно',
   },
   preliminary: {
     label: 'Предварительный подбор',
-    colorClass: 'text-[#007A3D]',
+    textClass: 'text-[var(--accent)]',
+    dotClass: 'bg-[var(--accent)]',
     shortDesc: 'Отправлено по неполным данным',
   },
   exact_review: {
     label: 'На точном подборе',
-    colorClass: 'text-teal-700',
+    textClass: 'text-[var(--sky-text)]',
+    dotClass: 'bg-[var(--sky)]',
     shortDesc: 'Полные исходные данные переданы в ВЕЗА',
   },
   proposal_ready: {
     label: 'ТКП готово',
-    colorClass: 'text-emerald-700',
+    textClass: 'text-[var(--green-text)]',
+    dotClass: 'bg-[var(--green)]',
     shortDesc: 'Листы подбора и коммерческое предложение готовы',
   },
 };
@@ -83,17 +90,18 @@ const HEATERS: HeaterType[] = [
   'Без нагрева',
 ];
 
-function nowFormatted(): string {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
+const FIELD_SM =
+  'w-full h-8 px-2.5 text-xs bg-[var(--surface)] border border-[var(--line-2)] rounded-md text-[var(--text)] placeholder:text-[var(--text-3)] focus:outline-none focus:border-[var(--accent)] disabled:opacity-65 disabled:cursor-not-allowed';
+
+const FIELD_MD =
+  'w-full h-9 px-3 text-sm bg-[var(--surface)] border border-[var(--line-2)] rounded-lg text-[var(--text)] placeholder:text-[var(--text-3)] focus:outline-none focus:border-[var(--accent)] disabled:opacity-65 disabled:cursor-not-allowed';
 
 export const RequestsSection: React.FC<RequestsSectionProps> = ({
   requests,
   projects,
   activeRequestId,
   projectFilterId,
+  canWrite = true,
   compact = false,
   onClearProjectFilter,
   onSelectRequest,
@@ -149,11 +157,12 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
       key: K,
       value: SelectionRequest[K],
     ) => {
+      if (!canWrite) return;
       setValidationError(null);
       onUpdateRequest({
         ...activeRequest,
         [key]: value,
-        updatedAt: nowFormatted(),
+        updatedAt: new Date().toISOString(),
       });
     };
 
@@ -161,6 +170,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
       itemId: string,
       patch: Partial<RequestEquipmentItem>,
     ) => {
+      if (!canWrite) return;
       setValidationError(null);
       const nextItems = activeRequest.items.map((item) =>
         item.id === itemId ? { ...item, ...patch } : item,
@@ -168,11 +178,12 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
       onUpdateRequest({
         ...activeRequest,
         items: nextItems,
-        updatedAt: nowFormatted(),
+        updatedAt: new Date().toISOString(),
       });
     };
 
     const addEmptyItem = () => {
+      if (!canWrite) return;
       const nextNum = activeRequest.items.length + 1;
       const newItem: RequestEquipmentItem = {
         id: `item-${Date.now()}`,
@@ -187,20 +198,22 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
       onUpdateRequest({
         ...activeRequest,
         items: [...activeRequest.items, newItem],
-        updatedAt: nowFormatted(),
+        updatedAt: new Date().toISOString(),
       });
     };
 
     const removeItem = (itemId: string) => {
+      if (!canWrite) return;
       const nextItems = activeRequest.items.filter((i) => i.id !== itemId);
       onUpdateRequest({
         ...activeRequest,
         items: nextItems,
-        updatedAt: nowFormatted(),
+        updatedAt: new Date().toISOString(),
       });
     };
 
     const handleSaveAsDraft = () => {
+      if (!canWrite) return;
       if (!completeness.canSaveDraft) {
         setValidationError(
           'Укажите название заявки (минимум 3 символа) и добавьте хотя бы одну позицию.',
@@ -211,12 +224,13 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
         ...activeRequest,
         status: 'draft',
         allowPartialData: true,
-        updatedAt: nowFormatted(),
+        updatedAt: new Date().toISOString(),
       });
       showNotice('Черновик сохранён. Вы можете вернуться и дополнить напор ΔP позже.');
     };
 
     const handleSubmitPreliminary = () => {
+      if (!canWrite) return;
       if (!completeness.canSubmitPreliminary) {
         setValidationError(
           'Для предварительного подбора укажите название заявки и расход воздуха L (м³/ч) для каждой позиции.',
@@ -227,7 +241,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
         ...activeRequest,
         status: 'preliminary',
         allowPartialData: true,
-        updatedAt: nowFormatted(),
+        updatedAt: new Date().toISOString(),
         vezaEngineerComment:
           activeRequest.vezaEngineerComment ??
           'Заявка принята в предварительный подбор по расходу воздуха. Габаритная схема и ориентировочная мощность будут готовы в течение 15–30 минут. Дополните напор ΔP в любое время.',
@@ -238,6 +252,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
     };
 
     const handleSubmitExact = () => {
+      if (!canWrite) return;
       if (!completeness.canSubmitExact) {
         setValidationError(
           `Для точного подбора не хватает параметров: ${completeness.missingSummary.join(', ')}. Заполните их или отправьте заявку на предварительный подбор.`,
@@ -248,7 +263,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
         ...activeRequest,
         status: 'exact_review',
         allowPartialData: false,
-        updatedAt: nowFormatted(),
+        updatedAt: new Date().toISOString(),
         vezaEngineerComment:
           'Полный комплект исходных данных (включая напор ΔP и теплотехнические параметры) передан инженеру подбора для выпуска ТКП и BIM-моделей.',
       });
@@ -258,57 +273,66 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
     return (
       <div className="space-y-5">
         {/* Back + Request Code Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--line)]">
           <button
             type="button"
             onClick={() => {
               setValidationError(null);
               onSelectRequest(null);
             }}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-[#0C2419] cursor-pointer"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--text-2)] hover:text-[var(--text)] cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" aria-hidden="true" />
             <span>К списку заявок ({requests.length})</span>
           </button>
 
-          <div className="flex items-center gap-3 text-xs">
-            <span className="font-mono-tech text-slate-500">{activeRequest.code}</span>
-            <span aria-hidden="true" className="text-slate-300">
+          <div className="flex items-center gap-2.5 text-xs">
+            <span className="font-mono-tech text-[var(--text-3)]">{activeRequest.code}</span>
+            <span aria-hidden="true" className="text-[var(--line-2)]">
               ·
             </span>
-            <span className={`font-semibold ${statusInfo.colorClass}`}>
+            <span className={`inline-flex items-center gap-1.5 font-semibold ${statusInfo.textClass}`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${statusInfo.dotClass}`} aria-hidden="true" />
               {statusInfo.label}
             </span>
+            {!canWrite && (
+              <span className="inline-flex items-center gap-1 text-[var(--text-3)] ml-1">
+                <Lock className="w-3 h-3" aria-hidden="true" />
+                Только чтение
+              </span>
+            )}
           </div>
         </div>
 
         {/* Completeness progress bar & open parameters summary */}
-        <div className="bg-[#F7FAF8] border border-slate-200 rounded-xl p-4 space-y-2.5">
+        <div className="bg-[var(--side)] border border-[var(--line)] rounded-xl p-4 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-[#0C2419]">
+            <span className="font-semibold text-[var(--text)] font-mono-tech">
               Полнота исходных данных: {completeness.percent}% ({completeness.filledFields} из{' '}
               {completeness.totalFields})
             </span>
-            <span className="text-slate-500">Обновлено {activeRequest.updatedAt}</span>
+            <span className="text-[var(--text-3)] font-mono-tech">
+              Обновлено {formatDateTimeRu(activeRequest.updatedAt)}
+            </span>
           </div>
 
-          <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+          <div className="w-full h-1.5 bg-[var(--line)] rounded-full overflow-hidden">
             <div
               className={`h-full rounded-full transition-all ${
                 completeness.percent === 100
-                  ? 'bg-emerald-600'
+                  ? 'bg-[var(--green)]'
                   : completeness.canSubmitPreliminary
-                    ? 'bg-[#007A3D]'
-                    : 'bg-amber-500'
+                    ? 'bg-[var(--accent)]'
+                    : 'bg-[var(--amber)]'
               }`}
               style={{ width: `${completeness.percent}%` }}
             />
           </div>
 
           {completeness.missingSummary.length > 0 ? (
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-[var(--text-2)]">
               Не заполнены:{' '}
-              <strong className="font-semibold text-amber-800">
+              <strong className="font-semibold text-[var(--amber-text)]">
                 {completeness.missingSummary.join(', ')}
               </strong>
               .{' '}
@@ -317,7 +341,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                 : 'Задайте хотя бы расход воздуха L (м³/ч) для предварительной оценки.'}
             </p>
           ) : (
-            <p className="text-xs text-emerald-700 font-medium">
+            <p className="text-xs text-[var(--green-text)] font-medium">
               Все параметры заполнены — заявка готова для точного подбора и выпуска ТКП.
             </p>
           )}
@@ -325,9 +349,11 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
 
         {/* VEZA engineer response note if present */}
         {activeRequest.vezaEngineerComment && (
-          <div className="p-3.5 bg-[#007A3D]/6 border border-[#007A3D]/20 rounded-xl text-xs text-[#0C2419] space-y-1">
-            <p className="font-semibold text-[#007A3D]">Комментарий инженера ВЕЗА</p>
-            <p className="leading-relaxed">{activeRequest.vezaEngineerComment}</p>
+          <div className="p-3.5 bg-[var(--accent-soft)] border border-[var(--line-2)] rounded-xl text-xs text-[var(--text)] space-y-1">
+            <p className="font-semibold text-[var(--accent)]">Комментарий инженера ВЕЗА</p>
+            <p className="leading-relaxed text-[var(--text-2)]">
+              {activeRequest.vezaEngineerComment}
+            </p>
           </div>
         )}
 
@@ -335,9 +361,9 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
         {validationError && (
           <div
             role="alert"
-            className="p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-xs text-red-800"
+            className="p-3.5 bg-[var(--rose-soft)] border border-[var(--line-2)] rounded-xl flex items-start gap-2.5 text-xs text-[var(--rose-text)]"
           >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" aria-hidden="true" />
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{validationError}</span>
           </div>
         )}
@@ -345,9 +371,10 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
         {actionNotice && (
           <div
             role="status"
-            className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-2.5 text-xs text-emerald-800"
+            aria-live="polite"
+            className="p-3.5 bg-[var(--green-soft)] border border-[var(--line-2)] rounded-xl flex items-start gap-2.5 text-xs text-[var(--green-text)]"
           >
-            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" aria-hidden="true" />
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{actionNotice}</span>
           </div>
         )}
@@ -357,31 +384,33 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
           <div className="sm:col-span-7">
             <label
               htmlFor="req-title"
-              className="block text-xs font-medium text-slate-600 mb-1"
+              className="block text-xs font-medium text-[var(--text-2)] mb-1"
             >
               Название заявки / черновика
             </label>
             <input
               id="req-title"
               type="text"
+              disabled={!canWrite}
               value={activeRequest.title}
               onChange={(e) => updateField('title', e.target.value)}
               placeholder="Напр. Приток П1 и вытяжка В1 — стадия П"
-              className="w-full h-9 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#007A3D]"
+              className={FIELD_MD}
             />
           </div>
           <div className="sm:col-span-5">
             <label
               htmlFor="req-project"
-              className="block text-xs font-medium text-slate-600 mb-1"
+              className="block text-xs font-medium text-[var(--text-2)] mb-1"
             >
               Привязка к проекту
             </label>
             <select
               id="req-project"
+              disabled={!canWrite}
               value={activeRequest.projectId}
               onChange={(e) => updateField('projectId', e.target.value)}
-              className="w-full h-9 px-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#007A3D]"
+              className={FIELD_MD}
             >
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -395,23 +424,25 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
         {/* Equipment Positions List */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-[#0C2419]">
+            <h3 className="text-sm font-bold text-[var(--text)]">
               Позиции оборудования ({activeRequest.items.length})
             </h3>
-            <button
-              type="button"
-              onClick={addEmptyItem}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#007A3D] bg-[#007A3D]/8 hover:bg-[#007A3D]/15 rounded-lg transition-colors cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Добавить систему</span>
-            </button>
+            {canWrite && (
+              <button
+                type="button"
+                onClick={addEmptyItem}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[var(--accent)] bg-[var(--accent-soft)] hover:bg-[var(--sel)] rounded-lg transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Добавить систему</span>
+              </button>
+            )}
           </div>
 
           {activeRequest.items.length === 0 ? (
-            <div className="p-6 text-center bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-500">
+            <div className="p-6 text-center bg-[var(--side)] border border-[var(--line)] rounded-xl text-xs text-[var(--text-2)]">
               В заявке нет позиций. Добавьте систему вручную или перенесите из «Расчётов ОВиК» /
-              «Программ подбора».
+              «Подбора».
             </div>
           ) : (
             <div className="space-y-3">
@@ -425,17 +456,17 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                 return (
                   <div
                     key={item.id}
-                    className="bg-white border border-slate-200 rounded-xl p-4 space-y-3"
+                    className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4 space-y-3"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--line)]">
                       <div className="flex items-center gap-2 text-xs">
-                        <span className="font-bold text-[#0C2419] text-sm">
+                        <span className="font-bold text-[var(--text)] text-sm">
                           Система {item.systemTag || '—'}
                         </span>
-                        <span aria-hidden="true" className="text-slate-300">
+                        <span aria-hidden="true" className="text-[var(--line-2)]">
                           ·
                         </span>
-                        <span className="text-slate-600">
+                        <span className="text-[var(--text-2)]">
                           {formatCategoryShort(item.category)}
                           {item.modelHint ? ` (${item.modelHint})` : ''}
                         </span>
@@ -443,28 +474,38 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
 
                       <div className="flex items-center gap-3">
                         <span
-                          className={`text-xs font-medium ${
+                          className={`inline-flex items-center gap-1.5 text-xs font-medium ${
                             report.isCompleteForExact
-                              ? 'text-emerald-700'
-                              : 'text-amber-700'
+                              ? 'text-[var(--green-text)]'
+                              : 'text-[var(--amber-text)]'
                           }`}
                         >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              report.isCompleteForExact
+                                ? 'bg-[var(--green)]'
+                                : 'bg-[var(--amber)]'
+                            }`}
+                            aria-hidden="true"
+                          />
                           {report.isCompleteForExact
                             ? 'Данные полные'
                             : `Уточняется: ${report.missingLabels.join(', ')}`}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => removeItem(item.id)}
-                          aria-label={`Удалить позицию ${item.systemTag}`}
-                          className="p-1 text-slate-400 hover:text-red-600 rounded transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        </button>
+                        {canWrite && (
+                          <button
+                            type="button"
+                            onClick={() => removeItem(item.id)}
+                            aria-label={`Удалить позицию ${item.systemTag}`}
+                            className="p-1 text-[var(--text-3)] hover:text-[var(--rose-text)] rounded transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
                     </div>
 
-                    {/* Row 1: Core minimum fields (System, Category, Airflow L, Pressure ΔP) */}
+                    {/* Row 1: Core minimum fields */}
                     <div
                       className={`grid grid-cols-2 ${
                         compact ? '' : 'sm:grid-cols-4'
@@ -473,37 +514,39 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                       <div>
                         <label
                           htmlFor={`tag-${item.id}`}
-                          className="block text-[11px] font-medium text-slate-500 mb-1 whitespace-nowrap"
+                          className="block text-[11px] font-medium text-[var(--text-3)] mb-1 whitespace-nowrap"
                         >
                           Марка системы
                         </label>
                         <input
                           id={`tag-${item.id}`}
                           type="text"
+                          disabled={!canWrite}
                           value={item.systemTag}
                           onChange={(e) =>
                             updateItem(item.id, { systemTag: e.target.value })
                           }
-                          className="w-full h-8 px-2.5 text-xs font-mono-tech bg-white border border-slate-300 rounded-md focus:outline-none focus:border-[#007A3D]"
+                          className={`${FIELD_SM} font-mono-tech`}
                         />
                       </div>
 
                       <div>
                         <label
                           htmlFor={`cat-${item.id}`}
-                          className="block text-[11px] font-medium text-slate-500 mb-1 whitespace-nowrap"
+                          className="block text-[11px] font-medium text-[var(--text-3)] mb-1 whitespace-nowrap"
                         >
                           Оборудование
                         </label>
                         <select
                           id={`cat-${item.id}`}
+                          disabled={!canWrite}
                           value={item.category}
                           onChange={(e) =>
                             updateItem(item.id, {
                               category: e.target.value as EquipmentCategory,
                             })
                           }
-                          className="w-full h-8 px-2 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:border-[#007A3D]"
+                          className={FIELD_SM}
                         >
                           <option value="ahu">ЦК ВЕРОСА</option>
                           <option value="fan">Вентилятор</option>
@@ -515,7 +558,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                       <div>
                         <label
                           htmlFor={`airflow-${item.id}`}
-                          className="block text-[11px] font-medium text-slate-700 mb-1 whitespace-nowrap"
+                          className="block text-[11px] font-medium text-[var(--text-2)] mb-1 whitespace-nowrap"
                         >
                           Расход L, м³/ч *
                         </label>
@@ -524,6 +567,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                           type="number"
                           min={0}
                           step={100}
+                          disabled={!canWrite}
                           value={item.airflowM3h ?? ''}
                           onChange={(e) =>
                             updateItem(item.id, {
@@ -533,18 +577,18 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                             })
                           }
                           placeholder="Напр. 6500"
-                          className="w-full h-8 px-2.5 text-xs font-mono-tech bg-white border border-slate-300 rounded-md focus:outline-none focus:border-[#007A3D]"
+                          className={`${FIELD_SM} font-mono-tech`}
                         />
                       </div>
 
                       <div>
                         <label
                           htmlFor={`pressure-${item.id}`}
-                          className="block text-[11px] font-medium text-slate-500 mb-1 whitespace-nowrap"
+                          className="block text-[11px] font-medium text-[var(--text-3)] mb-1 whitespace-nowrap"
                         >
                           Напор ΔP, Па{' '}
                           {missingPressure && (
-                            <span className="text-amber-700">(опц.)</span>
+                            <span className="text-[var(--amber-text)]">(опц.)</span>
                           )}
                         </label>
                         <input
@@ -552,6 +596,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                           type="number"
                           min={0}
                           step={20}
+                          disabled={!canWrite}
                           value={item.pressurePa ?? ''}
                           onChange={(e) =>
                             updateItem(item.id, {
@@ -561,10 +606,8 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                             })
                           }
                           placeholder="Уточняется"
-                          className={`w-full h-8 px-2.5 text-xs font-mono-tech rounded-md focus:outline-none focus:border-[#007A3D] ${
-                            missingPressure
-                              ? 'bg-amber-50/50 border border-amber-300'
-                              : 'bg-white border border-slate-300'
+                          className={`${FIELD_SM} font-mono-tech ${
+                            missingPressure ? 'bg-[var(--amber-soft)] border-[var(--amber)]' : ''
                           }`}
                         />
                       </div>
@@ -579,19 +622,20 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                       <div>
                         <label
                           htmlFor={`exec-${item.id}`}
-                          className="block text-[11px] font-medium text-slate-500 mb-1"
+                          className="block text-[11px] font-medium text-[var(--text-3)] mb-1"
                         >
                           Исполнение
                         </label>
                         <select
                           id={`exec-${item.id}`}
+                          disabled={!canWrite}
                           value={item.execution ?? 'Уточняется'}
                           onChange={(e) =>
                             updateItem(item.id, {
                               execution: e.target.value as ExecutionType,
                             })
                           }
-                          className="w-full h-8 px-2 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:border-[#007A3D]"
+                          className={FIELD_SM}
                         >
                           {EXECUTIONS.map((ex) => (
                             <option key={ex} value={ex}>
@@ -606,19 +650,20 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                           <div>
                             <label
                               htmlFor={`heater-${item.id}`}
-                              className="block text-[11px] font-medium text-slate-500 mb-1"
+                              className="block text-[11px] font-medium text-[var(--text-3)] mb-1"
                             >
                               Нагреватель
                             </label>
                             <select
                               id={`heater-${item.id}`}
+                              disabled={!canWrite}
                               value={item.heaterType ?? 'Уточняется'}
                               onChange={(e) =>
                                 updateItem(item.id, {
                                   heaterType: e.target.value as HeaterType,
                                 })
                               }
-                              className="w-full h-8 px-2 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:border-[#007A3D]"
+                              className={FIELD_SM}
                             >
                               {HEATERS.map((h) => (
                                 <option key={h} value={h}>
@@ -631,7 +676,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                           <div>
                             <label
                               htmlFor={`twinter-${item.id}`}
-                              className="block text-[11px] font-medium text-slate-500 mb-1"
+                              className="block text-[11px] font-medium text-[var(--text-3)] mb-1"
                             >
                               t° нар / прит, °C
                             </label>
@@ -639,6 +684,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                               <input
                                 id={`twinter-${item.id}`}
                                 type="number"
+                                disabled={!canWrite}
                                 aria-label={`Наружная температура для ${item.systemTag}`}
                                 value={item.winterTempC ?? ''}
                                 onChange={(e) =>
@@ -649,10 +695,11 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                                   })
                                 }
                                 placeholder="-26"
-                                className="w-1/2 h-8 px-2 text-xs font-mono-tech bg-white border border-slate-300 rounded-md"
+                                className={`${FIELD_SM} w-1/2 font-mono-tech`}
                               />
                               <input
                                 type="number"
+                                disabled={!canWrite}
                                 aria-label={`Приточная температура для ${item.systemTag}`}
                                 value={item.supplyTempC ?? ''}
                                 onChange={(e) =>
@@ -663,7 +710,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                                   })
                                 }
                                 placeholder="+20"
-                                className="w-1/2 h-8 px-2 text-xs font-mono-tech bg-white border border-slate-300 rounded-md"
+                                className={`${FIELD_SM} w-1/2 font-mono-tech`}
                               />
                             </div>
                           </div>
@@ -672,19 +719,20 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                         <div className="col-span-2">
                           <label
                             htmlFor={`model-${item.id}`}
-                            className="block text-[11px] font-medium text-slate-500 mb-1"
+                            className="block text-[11px] font-medium text-[var(--text-3)] mb-1"
                           >
                             Ориентир по модели ВЕЗА
                           </label>
                           <input
                             id={`model-${item.id}`}
                             type="text"
+                            disabled={!canWrite}
                             value={item.modelHint ?? ''}
                             onChange={(e) =>
                               updateItem(item.id, { modelHint: e.target.value })
                             }
                             placeholder="Напр. КРОС-5,6 или ВРАН-6,3"
-                            className="w-full h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md"
+                            className={FIELD_SM}
                           />
                         </div>
                       )}
@@ -692,7 +740,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                       <div>
                         <label
                           htmlFor={`qty-${item.id}`}
-                          className="block text-[11px] font-medium text-slate-500 mb-1"
+                          className="block text-[11px] font-medium text-[var(--text-3)] mb-1"
                         >
                           Кол-во, шт.
                         </label>
@@ -700,13 +748,14 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                           id={`qty-${item.id}`}
                           type="number"
                           min={1}
+                          disabled={!canWrite}
                           value={item.quantity}
                           onChange={(e) =>
                             updateItem(item.id, {
                               quantity: Math.max(1, Number(e.target.value) || 1),
                             })
                           }
-                          className="w-full h-8 px-2.5 text-xs font-mono-tech bg-white border border-slate-300 rounded-md"
+                          className={`${FIELD_SM} font-mono-tech`}
                         />
                       </div>
                     </div>
@@ -721,76 +770,85 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
         <div>
           <label
             htmlFor="req-note"
-            className="block text-xs font-medium text-slate-600 mb-1"
+            className="block text-xs font-medium text-[var(--text-2)] mb-1"
           >
             Комментарий для инженера ВЕЗА (условия монтажа, ограничения венткамеры, что уточняется)
           </label>
           <textarea
             id="req-note"
             rows={2}
+            disabled={!canWrite}
             value={activeRequest.engineerNote}
             onChange={(e) => updateField('engineerNote', e.target.value)}
             placeholder="Например: пока известен только расход, напор пришлю после увязки сети..."
-            className="w-full p-2.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#007A3D]"
+            className="w-full p-2.5 text-xs bg-[var(--surface)] border border-[var(--line-2)] rounded-lg text-[var(--text)] placeholder:text-[var(--text-3)] focus:outline-none focus:border-[var(--accent)] disabled:opacity-65"
           />
         </div>
 
-        {/* Submission Action Bar: Draft / Preliminary (partial data) / Exact */}
-        <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleSubmitPreliminary}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#007A3D] hover:bg-[#006331] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <Send className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Отправить на предварительный подбор (неполные данные)</span>
-            </button>
+        {/* Submission Action Bar */}
+        <div className="pt-4 border-t border-[var(--line)] flex flex-wrap items-center justify-between gap-2.5">
+          {canWrite ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSubmitPreliminary}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[var(--accent-on)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>На предварительный подбор</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={handleSubmitExact}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
-                completeness.canSubmitExact
-                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
-                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
-              }`}
-            >
-              <Check className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Отправить на точный подбор</span>
-            </button>
+              <button
+                type="button"
+                onClick={handleSubmitExact}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                  completeness.canSubmitExact
+                    ? 'bg-[var(--green)] hover:opacity-90 text-[var(--accent-on)] border-[var(--green)]'
+                    : 'bg-[var(--surface)] hover:bg-[var(--hover)] text-[var(--text)] border-[var(--line-2)]'
+                }`}
+              >
+                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>На точный подбор</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={handleSaveAsDraft}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#0C2419] bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <FilePenLine className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Сохранить черновик</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={handleSaveAsDraft}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[var(--text)] bg-[var(--side)] hover:bg-[var(--hover)] border border-[var(--line)] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <FilePenLine className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Сохранить черновик</span>
+              </button>
+            </div>
+          ) : (
+            <span className="text-xs text-[var(--text-3)]">
+              Изменение заявки недоступно для вашей роли.
+            </span>
+          )}
 
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => onDiscussRequestInChat(activeRequest)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#007A3D] hover:bg-[#007A3D]/10 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
             >
               <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Обсудить с ВЕЗА</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                onDeleteRequest(activeRequest.id);
-                onSelectRequest(null);
-              }}
-              aria-label={`Удалить заявку ${activeRequest.code}`}
-              className="p-2 text-slate-400 hover:text-red-600 rounded-lg transition-colors cursor-pointer"
-            >
-              <Trash2 className="w-4 h-4" aria-hidden="true" />
-            </button>
+            {canWrite && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteRequest(activeRequest.id);
+                  onSelectRequest(null);
+                }}
+                aria-label={`Удалить заявку ${activeRequest.code}`}
+                className="p-2 text-[var(--text-3)] hover:text-[var(--rose-text)] rounded-lg transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -805,9 +863,9 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
     <div className="space-y-4">
       {/* Top toolbar: New Draft CTA + Search */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="relative flex-1 min-w-[200px]">
+        <div className="relative flex-1 min-w-[180px]">
           <Search
-            className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"
+            className="w-3.5 h-3.5 text-[var(--text-3)] absolute left-3 top-1/2 -translate-y-1/2"
             aria-hidden="true"
           />
           <input
@@ -816,23 +874,25 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Поиск по номеру, проекту, системе..."
             aria-label="Поиск заявок и черновиков"
-            className="w-full h-9 pl-8 pr-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#007A3D]"
+            className="w-full h-9 pl-8 pr-3 text-xs bg-[var(--surface)] border border-[var(--line-2)] rounded-lg text-[var(--text)] placeholder:text-[var(--text-3)] focus:outline-none focus:border-[var(--accent)]"
           />
         </div>
 
-        <button
-          type="button"
-          onClick={() => onCreateDraft(projectFilterId ?? undefined)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#007A3D] hover:bg-[#006331] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Новый черновик</span>
-        </button>
+        {canWrite && (
+          <button
+            type="button"
+            onClick={() => onCreateDraft(projectFilterId ?? undefined)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[var(--accent-on)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Новый черновик</span>
+          </button>
+        )}
       </div>
 
       {/* Active project filter indicator */}
       {projectFilterId && (
-        <div className="flex items-center justify-between px-3 py-2 bg-[#007A3D]/8 rounded-lg text-xs text-[#0C2419]">
+        <div className="flex items-center justify-between px-3 py-2 bg-[var(--accent-soft)] border border-[var(--line)] rounded-lg text-xs text-[var(--text)]">
           <span>
             Фильтр по проекту:{' '}
             <strong>
@@ -843,7 +903,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
             <button
               type="button"
               onClick={onClearProjectFilter}
-              className="font-semibold text-[#007A3D] hover:underline cursor-pointer"
+              className="font-semibold text-[var(--accent)] hover:underline cursor-pointer"
             >
               Показать все
             </button>
@@ -852,7 +912,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
       )}
 
       {/* Status Filter Segmented Controls */}
-      <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+      <div className="flex flex-wrap items-center gap-1 p-1 bg-[var(--side)] border border-[var(--line)] rounded-lg">
         {(
           [
             { id: 'all', label: `Все (${requests.length})` },
@@ -868,8 +928,8 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
             onClick={() => setStatusFilter(tab.id)}
             className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
               statusFilter === tab.id
-                ? 'bg-white text-[#0C2419] shadow-xs'
-                : 'text-slate-600 hover:text-[#0C2419]'
+                ? 'bg-[var(--surface)] text-[var(--text)] border border-[var(--line)]'
+                : 'text-[var(--text-2)] hover:text-[var(--text)] border border-transparent'
             }`}
           >
             {tab.label}
@@ -879,19 +939,23 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
 
       {/* Requests List */}
       {filteredRequests.length === 0 ? (
-        <div className="p-8 text-center bg-white border border-slate-200 rounded-xl space-y-2">
-          <p className="text-sm font-semibold text-slate-700">Заявок по выбранному фильтру нет</p>
-          <p className="text-xs text-slate-500">
+        <div className="p-8 text-center bg-[var(--surface)] border border-[var(--line)] rounded-xl space-y-2">
+          <p className="text-sm font-semibold text-[var(--text)]">
+            Заявок по выбранному фильтру нет
+          </p>
+          <p className="text-xs text-[var(--text-2)]">
             Создайте черновик заявки — достаточно указать только расход воздуха без напора.
           </p>
-          <button
-            type="button"
-            onClick={() => onCreateDraft(projectFilterId ?? undefined)}
-            className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#007A3D] rounded-lg cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Создать черновик</span>
-          </button>
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => onCreateDraft(projectFilterId ?? undefined)}
+              className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[var(--accent-on)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-lg cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Создать черновик</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-2.5">
@@ -903,16 +967,19 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
             return (
               <article
                 key={req.id}
-                className="bg-white border border-slate-200 hover:border-[#007A3D]/50 rounded-xl p-4 transition-colors"
+                className="bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--accent)] rounded-xl p-4 transition-colors"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
-                      <span className="font-mono-tech font-semibold text-slate-700">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-3)]">
+                      <span className="font-mono-tech font-semibold text-[var(--text-2)]">
                         {req.code}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span className={`font-semibold ${meta.colorClass}`}>{meta.label}</span>
+                      <span className={`inline-flex items-center gap-1.5 font-semibold ${meta.textClass}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} aria-hidden="true" />
+                        {meta.label}
+                      </span>
                       <span aria-hidden="true">·</span>
                       <span className="truncate">{project?.name ?? 'Без проекта'}</span>
                     </div>
@@ -920,7 +987,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                     <button
                       type="button"
                       onClick={() => onSelectRequest(req.id)}
-                      className="text-left text-sm font-bold text-[#0C2419] hover:text-[#007A3D] mt-1 block cursor-pointer"
+                      className="text-left text-sm font-bold text-[var(--text)] hover:text-[var(--accent)] mt-1 block cursor-pointer"
                     >
                       {req.title}
                     </button>
@@ -929,16 +996,16 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectRequest(req.id)}
-                    className="px-3 py-1.5 text-xs font-semibold text-[#007A3D] bg-[#007A3D]/8 hover:bg-[#007A3D]/15 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    className="px-3 py-1.5 text-xs font-semibold text-[var(--accent)] bg-[var(--accent-soft)] hover:bg-[var(--sel)] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    {req.status === 'draft' || req.status === 'preliminary'
+                    {canWrite && (req.status === 'draft' || req.status === 'preliminary')
                       ? 'Дополнить'
                       : 'Открыть'}
                   </button>
                 </div>
 
                 {/* Positions summary */}
-                <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono-tech text-slate-700">
+                <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono-tech text-[var(--text-2)]">
                   {req.items.map((it) => (
                     <span key={it.id}>
                       {it.systemTag}:{' '}
@@ -949,21 +1016,21 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                 </div>
 
                 {/* Completeness footer */}
-                <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="mt-3 pt-2.5 border-t border-[var(--line)] flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-20 h-1.5 bg-slate-200 rounded-full overflow-hidden shrink-0">
+                    <div className="w-20 h-1.5 bg-[var(--line)] rounded-full overflow-hidden shrink-0">
                       <div
                         className={`h-full rounded-full ${
                           comp.percent === 100
-                            ? 'bg-emerald-600'
+                            ? 'bg-[var(--green)]'
                             : comp.canSubmitPreliminary
-                              ? 'bg-[#007A3D]'
-                              : 'bg-amber-500'
+                              ? 'bg-[var(--accent)]'
+                              : 'bg-[var(--amber)]'
                         }`}
                         style={{ width: `${comp.percent}%` }}
                       />
                     </div>
-                    <span className="text-slate-600 truncate">
+                    <span className="text-[var(--text-2)] truncate font-mono-tech">
                       {comp.percent}%
                       {comp.missingSummary.length > 0
                         ? ` · Не хватает: ${comp.missingSummary.slice(0, 2).join(', ')}`
@@ -971,9 +1038,9 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                     </span>
                   </div>
 
-                  <span className="inline-flex items-center gap-1 text-slate-400 shrink-0">
+                  <span className="inline-flex items-center gap-1 text-[var(--text-3)] shrink-0 font-mono-tech">
                     <Clock className="w-3 h-3" aria-hidden="true" />
-                    {req.updatedAt}
+                    {formatRelativeTimeRu(req.updatedAt)}
                   </span>
                 </div>
               </article>

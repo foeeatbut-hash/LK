@@ -6,7 +6,6 @@ import {
   MessageSquare,
   Plus,
 } from 'lucide-react';
-import { VEZA_CATALOG } from '../../data/seedData';
 import {
   formatCategoryShort,
   selectVezaUnits,
@@ -20,7 +19,10 @@ import type {
 } from '../../types/hvac';
 
 interface SelectionSectionProps {
+  catalog: VezaCatalogUnit[];
   projects: HvacProject[];
+  activeProjectId?: string | null;
+  canWrite?: boolean;
   initialCategory?: EquipmentCategory | 'all';
   initialAirflow?: number;
   initialPressure?: number;
@@ -49,7 +51,10 @@ const EXECUTIONS = [
 ];
 
 export const SelectionSection: React.FC<SelectionSectionProps> = ({
+  catalog,
   projects,
+  activeProjectId,
+  canWrite = true,
   initialCategory = 'all',
   initialAirflow,
   initialPressure,
@@ -66,8 +71,14 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
   );
   const [executionFilter, setExecutionFilter] = useState<string>('Все');
   const [systemTag, setSystemTag] = useState<string>('П1');
-  const [projectId, setProjectId] = useState<string>(projects[0]?.id ?? '');
+  const [projectId, setProjectId] = useState<string>(
+    activeProjectId || projects[0]?.id || '',
+  );
   const [addedUnitId, setAddedUnitId] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (activeProjectId) setProjectId(activeProjectId);
+  }, [activeProjectId]);
 
   React.useEffect(() => {
     if (initialCategory) setCategory(initialCategory);
@@ -109,13 +120,13 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
 
   const matches = useMemo(
     () =>
-      selectVezaUnits(VEZA_CATALOG, {
+      selectVezaUnits(catalog, {
         category,
         airflowM3h: parsedAirflow && parsedAirflow > 0 ? parsedAirflow : undefined,
         pressurePa: parsedPressure && parsedPressure > 0 ? parsedPressure : undefined,
         executionFilter,
       }),
-    [category, parsedAirflow, parsedPressure, executionFilter],
+    [catalog, category, parsedAirflow, parsedPressure, executionFilter],
   );
 
   const handleAddToDraft = (unit: VezaCatalogUnit) => {
@@ -169,16 +180,16 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
   return (
     <div className="space-y-5">
       {/* Category Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+      <div className="flex flex-wrap items-center gap-1 p-1 bg-[var(--side)] border border-[var(--line)] rounded-lg">
         {CATEGORIES.map((cat) => (
           <button
             key={cat.id}
             type="button"
             onClick={() => handleCategoryChange(cat.id)}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
               category === cat.id
-                ? 'bg-white text-[#0C2419] shadow-xs'
-                : 'text-slate-600 hover:text-[#0C2419]'
+                ? 'bg-[var(--surface)] text-[var(--text)] font-semibold shadow-xs'
+                : 'text-[var(--text-2)] hover:text-[var(--text)]'
             }`}
           >
             {cat.label}
@@ -187,12 +198,12 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
       </div>
 
       {/* Partial-data friendly Selection Form */}
-      <div className="bg-[#F7FAF8] border border-slate-200 rounded-xl p-4 space-y-3">
+      <div className="bg-[var(--side)] border border-[var(--line)] rounded-lg p-4 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 items-end">
           <div>
             <label
               htmlFor="sel-airflow"
-              className="block text-xs font-medium text-slate-600 mb-1 whitespace-nowrap"
+              className="block text-xs font-medium text-[var(--text-2)] mb-1 whitespace-nowrap"
             >
               Расход воздуха L, м³/ч
             </label>
@@ -204,16 +215,16 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
               value={airflowStr}
               onChange={(e) => handleAirflowChange(e.target.value)}
               placeholder="Напр. 6500"
-              className="w-full h-9 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#007A3D]"
+              className="w-full h-9 px-3 text-sm font-mono-tech bg-[var(--surface)] text-[var(--text)] border border-[var(--line-2)] rounded-md focus:outline-none focus:border-[var(--accent)]"
             />
           </div>
 
           <div>
             <label
               htmlFor="sel-pressure"
-              className="block text-xs font-medium text-slate-600 mb-1 whitespace-nowrap"
+              className="block text-xs font-medium text-[var(--text-2)] mb-1 whitespace-nowrap"
             >
-              Напор ΔP, Па <span className="text-slate-400 font-normal">(опц.)</span>
+              Напор ΔP, Па <span className="text-[var(--text-3)] font-normal">(опц.)</span>
             </label>
             <input
               id="sel-pressure"
@@ -223,14 +234,14 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
               value={pressureStr}
               onChange={(e) => handlePressureChange(e.target.value)}
               placeholder="Уточняется"
-              className="w-full h-9 px-3 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#007A3D]"
+              className="w-full h-9 px-3 text-sm font-mono-tech bg-[var(--surface)] text-[var(--text)] border border-[var(--line-2)] rounded-md focus:outline-none focus:border-[var(--accent)]"
             />
           </div>
 
           <div>
             <label
               htmlFor="sel-execution"
-              className="block text-xs font-medium text-slate-600 mb-1 whitespace-nowrap"
+              className="block text-xs font-medium text-[var(--text-2)] mb-1 whitespace-nowrap"
             >
               Исполнение
             </label>
@@ -238,7 +249,7 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
               id="sel-execution"
               value={executionFilter}
               onChange={(e) => setExecutionFilter(e.target.value)}
-              className="w-full h-9 px-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#007A3D]"
+              className="w-full h-9 px-2.5 text-sm bg-[var(--surface)] text-[var(--text)] border border-[var(--line-2)] rounded-md focus:outline-none focus:border-[var(--accent)]"
             >
               {EXECUTIONS.map((ex) => (
                 <option key={ex} value={ex}>
@@ -251,7 +262,7 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
           <div>
             <label
               htmlFor="sel-tag"
-              className="block text-xs font-medium text-slate-600 mb-1 whitespace-nowrap"
+              className="block text-xs font-medium text-[var(--text-2)] mb-1 whitespace-nowrap"
             >
               Система / Проект
             </label>
@@ -262,17 +273,17 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
                 value={systemTag}
                 onChange={(e) => setSystemTag(e.target.value)}
                 aria-label="Обозначение системы для переноса в черновик"
-                className="w-16 h-9 px-2 text-sm font-mono-tech bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#007A3D]"
+                className="w-16 h-9 px-2 text-sm font-mono-tech bg-[var(--surface)] text-[var(--text)] border border-[var(--line-2)] rounded-md focus:outline-none focus:border-[var(--accent)]"
               />
               <select
                 value={projectId}
                 onChange={(e) => setProjectId(e.target.value)}
                 aria-label="Проект для черновика"
-                className="flex-1 min-w-0 h-9 px-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#007A3D]"
+                className="flex-1 min-w-0 h-9 px-2 text-xs bg-[var(--surface)] text-[var(--text)] border border-[var(--line-2)] rounded-md focus:outline-none focus:border-[var(--accent)]"
               >
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name}
+                    {p.shortName || p.name}
                   </option>
                 ))}
               </select>
@@ -282,7 +293,7 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
 
         {/* Helpful engineering notice when pressure is left blank */}
         {isPartialWithoutPressure && (
-          <div className="pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800">
+          <div className="pt-2.5 border-t border-[var(--line)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--amber-text)]">
             <span>
               <strong>Режим неполных данных:</strong> напор ΔP не задан. Показаны типоразмеры по
               расходу L = {parsedAirflow?.toLocaleString('ru-RU')} м³/ч с рабочим диапазоном напоров
@@ -295,14 +306,14 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
       {/* Results list */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-[#0C2419]">
+          <h3 className="text-sm font-semibold text-[var(--text)]">
             Подходящие типоразмеры ВЕЗА ({matches.length})
           </h3>
           {pressureStr && (
             <button
               type="button"
               onClick={() => setPressureStr('')}
-              className="text-xs font-medium text-[#007A3D] hover:underline cursor-pointer"
+              className="text-xs font-medium text-[var(--accent-text)] hover:underline cursor-pointer"
             >
               Сбросить напор ΔP
             </button>
@@ -310,11 +321,11 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
         </div>
 
         {matches.length === 0 ? (
-          <div className="p-6 text-center bg-white border border-slate-200 rounded-xl space-y-2">
-            <p className="text-sm font-medium text-slate-700">
+          <div className="p-6 text-center bg-[var(--surface)] border border-[var(--line)] rounded-lg space-y-2">
+            <p className="text-sm font-medium text-[var(--text)]">
               По заданным параметрам типовых моделей не найдено
             </p>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[var(--text-2)]">
               Попробуйте снять ограничение по напору ΔP или выбрать «Все серии» — инженеры ВЕЗА
               выполнят нестандартный подбор.
             </p>
@@ -325,7 +336,7 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
                 setPressureStr('');
                 setExecutionFilter('Все');
               }}
-              className="mt-2 px-3 py-1.5 text-xs font-semibold text-[#007A3D] bg-[#007A3D]/10 rounded-lg cursor-pointer"
+              className="mt-2 px-3 py-1.5 text-xs font-medium text-[var(--accent-text)] bg-[var(--accent-soft)] rounded-md cursor-pointer"
             >
               Сбросить фильтры
             </button>
@@ -337,54 +348,54 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
               return (
                 <article
                   key={unit.id}
-                  className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 hover:border-slate-300 transition-colors"
+                  className="bg-[var(--surface)] border border-[var(--line)] rounded-lg p-4 space-y-3 hover:border-[var(--line-2)] transition-colors"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-[var(--text-2)]">
                         {formatCategoryShort(unit.category)} · {unit.series} · BIM:{' '}
                         {unit.bimFormats.join(', ')}
                       </p>
-                      <h4 className="text-base font-bold text-[#0C2419] mt-0.5">
+                      <h4 className="text-[15px] font-semibold text-[var(--text)] mt-0.5">
                         {unit.model}
                       </h4>
                     </div>
                     {loadPercent !== null && (
                       <div className="text-right">
-                        <p className="text-xs text-slate-500">Загрузка сечения</p>
-                        <p className="text-sm font-bold font-mono-tech text-[#007A3D]">
+                        <p className="text-xs text-[var(--text-2)]">Загрузка сечения</p>
+                        <p className="text-sm font-semibold font-mono-tech text-[var(--accent-text)]">
                           {loadPercent}%
                         </p>
                       </div>
                     )}
                   </div>
 
-                  <p className="text-xs text-slate-600">{unit.summary}</p>
+                  <p className="text-xs text-[var(--text-2)]">{unit.summary}</p>
 
                   {/* Technical specs grid */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-2.5 border-y border-slate-100 text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-2.5 border-y border-[var(--line)] text-xs">
                     <div>
-                      <span className="text-slate-500 block">Расход L</span>
-                      <span className="font-mono-tech font-semibold text-slate-800">
+                      <span className="text-[var(--text-2)] block">Расход L</span>
+                      <span className="font-mono-tech font-medium text-[var(--text)]">
                         {unit.minAirflowM3h.toLocaleString('ru-RU')}–
                         {unit.maxAirflowM3h.toLocaleString('ru-RU')} м³/ч
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block">Габариты (Ш×В×Д)</span>
-                      <span className="font-mono-tech font-semibold text-slate-800">
+                      <span className="text-[var(--text-2)] block">Габариты (Ш×В×Д)</span>
+                      <span className="font-mono-tech font-medium text-[var(--text)]">
                         {unit.dimensionsMm} мм
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block">Привод / Мощность</span>
-                      <span className="font-mono-tech font-semibold text-slate-800">
+                      <span className="text-[var(--text-2)] block">Привод / Мощность</span>
+                      <span className="font-mono-tech font-medium text-[var(--text)]">
                         {unit.powerKw}
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block">Шум Lw</span>
-                      <span className="font-mono-tech font-semibold text-slate-800">
+                      <span className="text-[var(--text-2)] block">Шум Lw</span>
+                      <span className="font-mono-tech font-medium text-[var(--text)]">
                         {unit.noiseDb} дБА
                       </span>
                     </div>
@@ -392,56 +403,60 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
 
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <p
-                      className={`text-xs font-medium ${
-                        isPartialQuery ? 'text-amber-700' : 'text-emerald-700'
+                      className={`text-xs font-medium inline-flex items-center gap-1.5 ${
+                        isPartialQuery ? 'text-[var(--amber-text)]' : 'text-[var(--green-text)]'
                       }`}
                     >
-                      {pressureNote}
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                          isPartialQuery ? 'bg-[var(--amber)]' : 'bg-[var(--green)]'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>{pressureNote}</span>
                     </p>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleAddToDraft(unit)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                          isAdded
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-[#007A3D] hover:bg-[#006331] text-white'
-                        }`}
-                      >
-                        {isAdded ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Добавлено в черновик</span>
-                          </>
-                        ) : (
-                          <>
-                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>
-                              {isPartialWithoutPressure
-                                ? 'В черновик (без напора)'
-                                : 'В черновик заявки'}
-                            </span>
-                          </>
-                        )}
-                      </button>
+                      {canWrite && (
+                        <button
+                          type="button"
+                          onClick={() => handleAddToDraft(unit)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-on)]"
+                        >
+                          {isAdded ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Добавлено в черновик</span>
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>
+                                {isPartialWithoutPressure
+                                  ? 'В черновик (без напора)'
+                                  : 'В черновик заявки'}
+                              </span>
+                            </>
+                          )}
+                        </button>
+                      )}
 
                       <button
                         type="button"
                         onClick={() =>
                           onDiscussUnitInChat(unit, parsedAirflow, parsedPressure)
                         }
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[#0C2419] bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[var(--text)] bg-[var(--side)] hover:bg-[var(--hover)] border border-[var(--line-2)] rounded-md transition-colors whitespace-nowrap cursor-pointer"
                       >
                         <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Обсудить в чате</span>
+                        <span>Обсудить</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleDownloadSpec(unit)}
                         aria-label={`Скачать опросный лист ${unit.model}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--hover)] rounded-md transition-colors whitespace-nowrap cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Лист (.txt)</span>
@@ -456,8 +471,8 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
       </div>
 
       {/* Desktop VEZA software suite reference */}
-      <div className="pt-3 border-t border-slate-200">
-        <p className="text-xs font-semibold text-slate-500 mb-2.5">
+      <div className="pt-3 border-t border-[var(--line)]">
+        <p className="text-xs font-semibold text-[var(--text-2)] mb-2.5">
           Фирменные программы подбора и BIM-модули ВЕЗА
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -482,15 +497,15 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
               key={tool.name}
               type="button"
               onClick={tool.action}
-              className="p-3 text-left bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors cursor-pointer group"
+              className="p-3 text-left bg-[var(--surface)] hover:bg-[var(--hover)] border border-[var(--line)] rounded-lg transition-colors cursor-pointer group"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[#0C2419] group-hover:text-[#007A3D]">
+                <span className="text-xs font-semibold text-[var(--text)] group-hover:text-[var(--accent-text)]">
                   {tool.name}
                 </span>
-                <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                <ExternalLink className="w-3.5 h-3.5 text-[var(--text-3)] shrink-0" aria-hidden="true" />
               </div>
-              <p className="text-[11px] text-slate-500 mt-1 leading-snug">{tool.desc}</p>
+              <p className="text-[11px] text-[var(--text-2)] mt-1 leading-snug">{tool.desc}</p>
             </button>
           ))}
         </div>

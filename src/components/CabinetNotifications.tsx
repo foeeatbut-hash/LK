@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   AlertCircle,
   Bell,
@@ -6,6 +6,7 @@ import {
   CheckCheck,
   CheckCircle2,
   Columns2,
+  EyeOff,
   FilePenLine,
   MessageSquare,
   Paperclip,
@@ -27,8 +28,10 @@ interface CabinetNotificationsProps {
   counts: NotificationCounts;
   readRevisions: Record<string, string>;
   dismissedRevisions: Record<string, string>;
+  triggerRef?: React.RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   onMarkRead: (item: CabinetNotificationItem) => void;
+  onDismiss: (item: CabinetNotificationItem) => void;
   onMarkAllRead: () => void;
   onOpenTarget: (item: CabinetNotificationItem, mode: 'here' | 'beside') => void;
   onOpenAllRequests: () => void;
@@ -37,27 +40,27 @@ interface CabinetNotificationsProps {
 function DraftIcon({ item }: { item: CabinetNotificationItem }) {
   if (item.tone === 'amber' && item.statusLabel.startsWith('Нужны данные')) {
     return (
-      <span className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200/80 text-amber-700 flex items-center justify-center shrink-0">
+      <span className="w-8 h-8 rounded-lg bg-[var(--amber-soft)] border border-[var(--line)] text-[var(--amber-text)] flex items-center justify-center shrink-0">
         <AlertCircle className="w-4 h-4" aria-hidden="true" />
       </span>
     );
   }
   if (item.tone === 'sky') {
     return (
-      <span className="w-8 h-8 rounded-lg bg-sky-50 border border-sky-200/80 text-sky-700 flex items-center justify-center shrink-0">
+      <span className="w-8 h-8 rounded-lg bg-[var(--sky-soft)] border border-[var(--line)] text-[var(--sky-text)] flex items-center justify-center shrink-0">
         <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
       </span>
     );
   }
   if (item.tone === 'green') {
     return (
-      <span className="w-8 h-8 rounded-lg bg-[#007A3D]/10 border border-[#007A3D]/20 text-[#007A3D] flex items-center justify-center shrink-0">
+      <span className="w-8 h-8 rounded-lg bg-[var(--green-soft)] border border-[var(--line)] text-[var(--green-text)] flex items-center justify-center shrink-0">
         <Send className="w-4 h-4" aria-hidden="true" />
       </span>
     );
   }
   return (
-    <span className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200/80 text-slate-600 flex items-center justify-center shrink-0">
+    <span className="w-8 h-8 rounded-lg bg-[var(--side)] border border-[var(--line)] text-[var(--text-2)] flex items-center justify-center shrink-0">
       <FilePenLine className="w-4 h-4" aria-hidden="true" />
     </span>
   );
@@ -66,26 +69,26 @@ function DraftIcon({ item }: { item: CabinetNotificationItem }) {
 function toneDotClass(tone: CabinetNotificationItem['tone']): string {
   switch (tone) {
     case 'green':
-      return 'bg-[#007A3D]';
+      return 'bg-[var(--green)]';
     case 'amber':
-      return 'bg-amber-500';
+      return 'bg-[var(--amber)]';
     case 'sky':
-      return 'bg-sky-600';
+      return 'bg-[var(--sky)]';
     default:
-      return 'bg-slate-400';
+      return 'bg-[var(--text-3)]';
   }
 }
 
 function toneTextClass(tone: CabinetNotificationItem['tone']): string {
   switch (tone) {
     case 'green':
-      return 'text-[#007A3D]';
+      return 'text-[var(--green-text)]';
     case 'amber':
-      return 'text-amber-700';
+      return 'text-[var(--amber-text)]';
     case 'sky':
-      return 'text-sky-700';
+      return 'text-[var(--sky-text)]';
     default:
-      return 'text-slate-600';
+      return 'text-[var(--text-2)]';
   }
 }
 
@@ -95,26 +98,47 @@ export const CabinetNotifications: React.FC<CabinetNotificationsProps> = ({
   counts,
   readRevisions,
   dismissedRevisions,
+  triggerRef,
   onClose,
   onMarkRead,
+  onDismiss,
   onMarkAllRead,
   onOpenTarget,
   onOpenAllRequests,
 }) => {
   const [filter, setFilter] = useState<NotificationFilter>('all');
   const [onlyUnread, setOnlyUnread] = useState(false);
-  const panelRef = useRef<HTMLDivElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const titleId = useId();
+  const panelId = useId();
+  const wasOpenRef = useRef(false);
 
+  // Move focus into dialog on open, restore to trigger button on close
+  useEffect(() => {
+    if (open) {
+      wasOpenRef.current = true;
+      requestAnimationFrame(() => {
+        closeBtnRef.current?.focus();
+      });
+    } else if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      triggerRef?.current?.focus();
+    }
+  }, [open, triggerRef]);
+
+  // Single Escape handler
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [open, onClose]);
-
-  if (!open) return null;
 
   const visibleItems = filterNotifications(
     items,
@@ -126,283 +150,338 @@ export const CabinetNotifications: React.FC<CabinetNotificationsProps> = ({
 
   const tabs: { id: NotificationFilter; label: string; unread: number }[] = [
     { id: 'all', label: 'Все', unread: counts.totalUnread },
-    { id: 'draft', label: 'Черновики и заявки', unread: counts.draftUnread },
-    { id: 'message', label: 'Сообщения ВЕЗА', unread: counts.messageUnread },
+    { id: 'draft', label: 'Заявки', unread: counts.draftUnread },
+    { id: 'message', label: 'Сообщения', unread: counts.messageUnread },
   ];
+
+  const handleTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    let nextIdx = idx;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = tabs.length - 1;
+    else return;
+
+    e.preventDefault();
+    setFilter(tabs[nextIdx].id);
+    tabRefs.current[nextIdx]?.focus();
+  };
 
   return (
     <>
-      {/* Subtle transparent click-away layer over the iframe */}
-      <div
-        className="fixed inset-0 z-40"
-        onClick={onClose}
-        aria-hidden="true"
-      />
+      {/* Screen-reader live region for unread notification count changes */}
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {counts.totalUnread > 0
+          ? `Непрочитанных уведомлений: ${counts.totalUnread}`
+          : 'Все уведомления прочитаны'}
+      </div>
 
-      <section
-        ref={panelRef}
-        role="dialog"
-        aria-label="Центр уведомлений"
-        className="fixed top-[46px] right-2.5 z-50 w-[430px] max-w-[calc(100vw-20px)] max-h-[calc(100dvh-60px)] bg-white border border-slate-200 rounded-xl shadow-[0_18px_48px_-12px_rgba(12,36,25,0.22)] flex flex-col overflow-hidden text-[#102119]"
-      >
-        {/* Header */}
-        <header className="px-4 py-3 border-b border-slate-200/90 flex items-center justify-between gap-3 bg-white">
-          <div className="flex items-center gap-2 min-w-0">
-            <Bell className="w-4 h-4 text-[#007A3D] shrink-0" aria-hidden="true" />
-            <h2 className="text-sm font-semibold text-[#0C2419] truncate">
-              Уведомления
-            </h2>
-            {counts.totalUnread > 0 && (
-              <span className="text-xs font-medium text-[#007A3D] tabular-nums">
-                · {counts.totalUnread} новых
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {counts.totalUnread > 0 && (
-              <button
-                type="button"
-                onClick={onMarkAllRead}
-                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-600 hover:text-[#007A3D] hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
-                title="Отметить все уведомления прочитанными"
-              >
-                <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Прочитать все</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Закрыть уведомления"
-              className="p-1 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
-          </div>
-        </header>
-
-        {/* Category filter tabs */}
-        <div className="px-4 pt-2 border-b border-slate-200/80 bg-[#F8FAF9]">
+      {open && (
+        <>
           <div
-            role="tablist"
-            aria-label="Фильтр уведомлений"
-            className="flex items-center gap-4 -mb-px overflow-x-auto"
+            className="fixed inset-0 z-40 bg-black/15 dark:bg-black/35"
+            onClick={onClose}
+            aria-hidden="true"
+          />
+
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            className="fixed top-[56px] right-3 max-sm:left-2 max-sm:right-2 max-sm:w-auto z-50 w-[430px] max-w-[calc(100vw-16px)] max-h-[calc(100dvh-72px)] bg-[var(--surface)] border border-[var(--line-2)] rounded-xl shadow-[var(--shadow-pop)] flex flex-col overflow-hidden text-[var(--text)]"
           >
-            {tabs.map((tab) => {
-              const active = filter === tab.id;
-              return (
+            {/* Header */}
+            <header className="px-4 py-3 border-b border-[var(--line)] flex items-center justify-between gap-3 bg-[var(--surface)]">
+              <div className="flex items-center gap-2 min-w-0">
+                <Bell className="w-4 h-4 text-[var(--accent-text)] shrink-0" aria-hidden="true" />
+                <h2 id={titleId} className="text-sm font-semibold text-[var(--text)] truncate">
+                  Уведомления
+                </h2>
+                {counts.totalUnread > 0 && (
+                  <span className="text-xs font-medium text-[var(--accent-text)] tabular-nums whitespace-nowrap">
+                    · {counts.totalUnread} новых
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {counts.totalUnread > 0 && (
+                  <button
+                    type="button"
+                    onClick={onMarkAllRead}
+                    className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-[var(--text-2)] hover:text-[var(--accent-text)] hover:bg-[var(--hover)] rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                    title="Отметить все уведомления прочитанными"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Прочитать все</span>
+                  </button>
+                )}
                 <button
-                  key={tab.id}
+                  ref={closeBtnRef}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setFilter(tab.id)}
-                  className={`pb-2 text-xs whitespace-nowrap border-b-2 cursor-pointer inline-flex items-center gap-1.5 ${
-                    active
-                      ? 'border-[#007A3D] text-[#0C2419] font-semibold'
-                      : 'border-transparent text-slate-500 font-medium hover:text-slate-800'
-                  }`}
+                  onClick={onClose}
+                  aria-label="Закрыть уведомления"
+                  className="p-1.5 text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--hover)] rounded-md transition-colors cursor-pointer"
                 >
-                  <span>{tab.label}</span>
-                  {tab.unread > 0 && (
-                    <span
-                      className={`text-[11px] tabular-nums font-semibold ${
-                        active ? 'text-[#007A3D]' : 'text-slate-400'
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </header>
+
+            {/* Category filter tabs with keyboard arrow support */}
+            <div className="px-4 pt-2 border-b border-[var(--line)] bg-[var(--side)]">
+              <div
+                role="tablist"
+                aria-label="Фильтр уведомлений"
+                className="flex items-center gap-4 -mb-px overflow-x-auto"
+              >
+                {tabs.map((tab, idx) => {
+                  const active = filter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      ref={(el) => {
+                        tabRefs.current[idx] = el;
+                      }}
+                      id={`${panelId}-tab-${tab.id}`}
+                      type="button"
+                      role="tab"
+                      tabIndex={active ? 0 : -1}
+                      aria-selected={active}
+                      aria-controls={panelId}
+                      onClick={() => setFilter(tab.id)}
+                      onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                      className={`pb-2 text-xs whitespace-nowrap border-b-2 cursor-pointer inline-flex items-center gap-1.5 transition-colors ${
+                        active
+                          ? 'border-[var(--accent)] text-[var(--text)] font-semibold'
+                          : 'border-transparent text-[var(--text-2)] font-medium hover:text-[var(--text)]'
                       }`}
                     >
-                      {tab.unread}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Quiet sub-toolbar */}
-        <div className="px-4 py-2 border-b border-slate-100 flex items-center justify-between gap-2 text-xs text-slate-500 bg-white">
-          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={onlyUnread}
-              onChange={(e) => setOnlyUnread(e.target.checked)}
-              className="accent-[#007A3D] w-3.5 h-3.5 rounded cursor-pointer"
-            />
-            <span>Только непрочитанные</span>
-          </label>
-          <span className="tabular-nums text-[11px] text-slate-400">
-            Показано: {visibleItems.length}
-          </span>
-        </div>
-
-        {/* Feed */}
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-          {visibleItems.length === 0 ? (
-            <div className="py-12 px-6 text-center">
-              <div className="w-10 h-10 rounded-full bg-[#007A3D]/10 text-[#007A3D] flex items-center justify-center mx-auto mb-3">
-                <Check className="w-5 h-5" aria-hidden="true" />
-              </div>
-              <p className="text-sm font-semibold text-[#0C2419]">
-                {onlyUnread ? 'Все уведомления прочитаны' : 'Нет событий в этом разделе'}
-              </p>
-              <p className="text-xs text-slate-500 mt-1">
-                Изменения статусов черновиков и ответы инженеров ВЕЗА появятся здесь автоматически.
-              </p>
-              {onlyUnread && (
-                <button
-                  type="button"
-                  onClick={() => setOnlyUnread(false)}
-                  className="mt-3 text-xs font-semibold text-[#007A3D] hover:text-[#00582C] cursor-pointer"
-                >
-                  Показать все уведомления
-                </button>
-              )}
-            </div>
-          ) : (
-            visibleItems.map((item) => {
-              const unread = isNotificationUnread(item, readRevisions);
-              const isMessage = item.category === 'message';
-
-              return (
-                <article
-                  key={item.baseKey}
-                  className={`px-4 py-3.5 transition-colors ${
-                    unread ? 'bg-[#F4FAF6]/75 hover:bg-[#ECF6F0]/80' : 'bg-white hover:bg-slate-50/80'
-                  }`}
-                >
-                  <div className="flex items-start gap-3">
-                    {/* Left Visual Anchor */}
-                    {isMessage && item.author ? (
-                      <span
-                        className="w-8 h-8 rounded-full bg-[#007A3D] text-white text-xs font-semibold flex items-center justify-center shrink-0 tracking-tight"
-                        title={`${item.author.name} · ${item.author.role}`}
-                      >
-                        {item.author.initials}
-                      </span>
-                    ) : (
-                      <DraftIcon item={item} />
-                    )}
-
-                    {/* Body */}
-                    <div className="min-w-0 flex-1">
-                      {/* Status & timestamp line */}
-                      <div className="flex items-center justify-between gap-2 mb-0.5">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${toneDotClass(item.tone)}`}
-                            aria-hidden="true"
-                          />
-                          {item.code && (
-                            <span className="font-mono-tech text-[11px] font-semibold text-slate-700 shrink-0">
-                              {item.code}
-                            </span>
-                          )}
-                          <span
-                            className={`text-[11px] font-medium truncate ${toneTextClass(item.tone)}`}
-                          >
-                            {item.statusLabel}
-                          </span>
-                        </div>
-                        <span className="text-[11px] text-slate-400 whitespace-nowrap shrink-0 tabular-nums">
-                          {item.when}
+                      <span>{tab.label}</span>
+                      {tab.unread > 0 && (
+                        <span
+                          className={`text-[11px] tabular-nums font-semibold ${
+                            active ? 'text-[var(--accent-text)]' : 'text-[var(--text-3)]'
+                          }`}
+                        >
+                          {tab.unread}
                         </span>
-                      </div>
-
-                      {/* Primary Title */}
-                      <button
-                        type="button"
-                        onClick={() => onOpenTarget(item, 'here')}
-                        className="text-left w-full group cursor-pointer focus-visible:outline-2 focus-visible:outline-[#007A3D] rounded"
-                      >
-                        <p className="text-[13px] font-semibold text-[#0C2419] group-hover:text-[#007A3D] transition-colors leading-snug">
-                          {item.title}
-                          {isMessage && item.author && (
-                            <span className="font-normal text-slate-500">
-                              {' '}
-                              · {item.author.role}
-                            </span>
-                          )}
-                        </p>
-                        <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                          {item.subtitle}
-                        </p>
-                        <p className="text-xs text-slate-600 mt-1.5 leading-relaxed line-clamp-2">
-                          {item.detail}
-                        </p>
-                      </button>
-
-                      {/* Attachment or status meta note */}
-                      {item.metaNote && (
-                        <div className="mt-1.5 flex items-center gap-1 text-[11px] text-slate-500">
-                          {isMessage && item.metaNote.includes('.') && (
-                            <Paperclip className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-                          )}
-                          <span className="truncate">{item.metaNote}</span>
-                        </div>
                       )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-                      {/* Action Row */}
-                      <div className="mt-2.5 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-3">
+            {/* Quiet sub-toolbar */}
+            <div className="px-4 py-2 border-b border-[var(--line)] flex items-center justify-between gap-2 text-xs text-[var(--text-2)] bg-[var(--surface)]">
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={onlyUnread}
+                  onChange={(e) => setOnlyUnread(e.target.checked)}
+                  className="accent-[var(--accent)] w-3.5 h-3.5 rounded cursor-pointer"
+                />
+                <span>Только непрочитанные</span>
+              </label>
+              <span className="tabular-nums text-[11px] text-[var(--text-3)]">
+                Показано: {visibleItems.length}
+              </span>
+            </div>
+
+            {/* Feed Tabpanel */}
+            <div
+              id={panelId}
+              role="tabpanel"
+              aria-labelledby={`${panelId}-tab-${filter}`}
+              className="flex-1 overflow-y-auto pane-scroll divide-y divide-[var(--line)]"
+            >
+              {visibleItems.length === 0 ? (
+                <div className="py-12 px-6 text-center">
+                  <div className="w-10 h-10 rounded-full bg-[var(--accent-soft)] text-[var(--accent-text)] flex items-center justify-center mx-auto mb-3">
+                    <Check className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <p className="text-sm font-semibold text-[var(--text)]">
+                    {onlyUnread ? 'Все уведомления прочитаны' : 'Нет событий в этом разделе'}
+                  </p>
+                  <p className="text-xs text-[var(--text-2)] mt-1">
+                    Изменения по заявкам и сообщения появляются здесь из журнала событий.
+                  </p>
+                  {onlyUnread && (
+                    <button
+                      type="button"
+                      onClick={() => setOnlyUnread(false)}
+                      className="mt-3 text-xs font-semibold text-[var(--accent-text)] hover:underline cursor-pointer"
+                    >
+                      Показать все уведомления
+                    </button>
+                  )}
+                </div>
+              ) : (
+                visibleItems.map((item) => {
+                  const unread = isNotificationUnread(item, readRevisions);
+                  const isMessage = item.category === 'message';
+
+                  return (
+                    <article
+                      key={item.baseKey}
+                      className={`px-4 py-3.5 transition-colors ${
+                        unread
+                          ? 'bg-[var(--accent-soft)]/55 hover:bg-[var(--accent-soft)]/80'
+                          : 'bg-[var(--surface)] hover:bg-[var(--hover)]'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        {/* Left Visual Anchor */}
+                        {isMessage && item.author ? (
+                          <span
+                            className="w-8 h-8 rounded-full bg-[var(--accent)] text-[var(--accent-on)] text-xs font-semibold flex items-center justify-center shrink-0 tracking-tight"
+                            title={`${item.author.name} · ${item.author.role}`}
+                          >
+                            {item.author.initials}
+                          </span>
+                        ) : (
+                          <DraftIcon item={item} />
+                        )}
+
+                        {/* Body */}
+                        <div className="min-w-0 flex-1">
+                          {/* Status dot + explicit word label & timestamp */}
+                          <div className="flex items-center justify-between gap-2 mb-0.5">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${toneDotClass(item.tone)}`}
+                                aria-hidden="true"
+                              />
+                              {item.code && (
+                                <span className="font-mono-tech text-[11px] font-semibold text-[var(--text)] shrink-0">
+                                  {item.code}
+                                </span>
+                              )}
+                              <span
+                                className={`text-[11px] font-medium truncate ${toneTextClass(item.tone)}`}
+                              >
+                                {item.statusLabel}
+                              </span>
+                            </div>
+                            <time
+                              dateTime={item.whenIso || undefined}
+                              className="text-[11px] text-[var(--text-3)] whitespace-nowrap shrink-0 tabular-nums"
+                            >
+                              {item.when}
+                            </time>
+                          </div>
+
+                          {/* Primary clickable body */}
                           <button
                             type="button"
                             onClick={() => onOpenTarget(item, 'here')}
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#007A3D] hover:text-[#00582C] cursor-pointer"
+                            className="text-left w-full group cursor-pointer rounded"
                           >
-                            {isMessage ? (
-                              <>
-                                <MessageSquare className="w-3 h-3" aria-hidden="true" />
-                                <span>Перейти в чат</span>
-                              </>
-                            ) : (
-                              <span>Открыть заявку</span>
-                            )}
+                            <p className="text-[13px] font-semibold text-[var(--text)] group-hover:text-[var(--accent-text)] transition-colors leading-snug">
+                              {item.title}
+                              {isMessage && item.author && (
+                                <span className="font-normal text-[var(--text-2)]">
+                                  {' '}
+                                  · {item.author.role}
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-[11px] text-[var(--text-2)] mt-0.5 truncate">
+                              {item.subtitle}
+                            </p>
+                            <p className="text-xs text-[var(--text-2)] mt-1.5 leading-relaxed line-clamp-2">
+                              {item.detail}
+                            </p>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => onOpenTarget(item, 'beside')}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-[#0C2419] cursor-pointer"
-                            title="Открыть во второй панели рядом"
-                          >
-                            <Columns2 className="w-3 h-3" aria-hidden="true" />
-                            <span>Рядом</span>
-                          </button>
+
+                          {/* Explicit attachment flag or meta note */}
+                          {item.metaNote && (
+                            <div className="mt-1.5 flex items-center gap-1 text-[11px] text-[var(--text-2)]">
+                              {item.hasAttachment && (
+                                <Paperclip
+                                  className="w-3 h-3 text-[var(--text-3)] shrink-0"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span className="truncate">{item.metaNote}</span>
+                            </div>
+                          )}
+
+                          {/* Action Row */}
+                          <div className="mt-2.5 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-3">
+                              <button
+                                type="button"
+                                onClick={() => onOpenTarget(item, 'here')}
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-text)] hover:underline cursor-pointer whitespace-nowrap"
+                              >
+                                {isMessage ? (
+                                  <>
+                                    <MessageSquare className="w-3 h-3" aria-hidden="true" />
+                                    <span>Перейти в чат</span>
+                                  </>
+                                ) : (
+                                  <span>Открыть заявку</span>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onOpenTarget(item, 'beside')}
+                                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-2)] hover:text-[var(--text)] cursor-pointer whitespace-nowrap"
+                                title="Открыть во второй панели рядом"
+                              >
+                                <Columns2 className="w-3 h-3" aria-hidden="true" />
+                                <span>Рядом</span>
+                              </button>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              {unread && (
+                                <button
+                                  type="button"
+                                  onClick={() => onMarkRead(item)}
+                                  className="text-[11px] font-medium text-[var(--text-3)] hover:text-[var(--accent-text)] cursor-pointer whitespace-nowrap"
+                                  title="Отметить прочитанным"
+                                >
+                                  Прочитано
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => onDismiss(item)}
+                                aria-label={`Скрыть уведомление: ${item.title}`}
+                                title="Скрыть уведомление"
+                                className="p-1 text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--hover)] rounded cursor-pointer"
+                              >
+                                <EyeOff className="w-3 h-3" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
                         </div>
-
-                        {unread && (
-                          <button
-                            type="button"
-                            onClick={() => onMarkRead(item)}
-                            className="text-[11px] font-medium text-slate-400 hover:text-[#007A3D] cursor-pointer"
-                            title="Отметить прочитанным"
-                          >
-                            Прочитано
-                          </button>
-                        )}
                       </div>
-                    </div>
-                  </div>
-                </article>
-              );
-            })
-          )}
-        </div>
+                    </article>
+                  );
+                })
+              )}
+            </div>
 
-        {/* Footer */}
-        <footer className="px-4 py-2.5 border-t border-slate-200/80 bg-[#F8FAF9] flex items-center justify-between gap-3 text-xs">
-          <span className="text-slate-500 truncate">
-            Черновики и ответы ВЕЗА обновляются сразу
-          </span>
-          <button
-            type="button"
-            onClick={onOpenAllRequests}
-            className="font-semibold text-[#007A3D] hover:text-[#00582C] whitespace-nowrap cursor-pointer shrink-0"
-          >
-            Все заявки
-          </button>
-        </footer>
-      </section>
+            {/* Footer */}
+            <footer className="px-4 py-2.5 border-t border-[var(--line)] bg-[var(--side)] flex items-center justify-between gap-3 text-xs">
+              <span className="text-[var(--text-2)] truncate">
+                Прочитано синхронизируется по пользователю
+              </span>
+              <button
+                type="button"
+                onClick={onOpenAllRequests}
+                className="font-semibold text-[var(--accent-text)] hover:underline whitespace-nowrap cursor-pointer shrink-0"
+              >
+                Все заявки
+              </button>
+            </footer>
+          </section>
+        </>
+      )}
     </>
   );
 };

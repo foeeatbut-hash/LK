@@ -1,9 +1,84 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
 @layer base {
   :root {
     --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    /* Flux-inspired VEZA Design Tokens — Light Theme */
+    --surface: #ffffff;
+    --side: #f5f8f6;
+    --desk: #eef3f0;
+    --hover: #edf3ef;
+    --sel: #e2ece6;
+    --line: #dce5df;
+    --line-2: #c5d3ca;
+    --text: #102119;
+    --text-2: #4b5e54;
+    --text-3: #6c7f75;
+
+    /* VEZA Brand Accent (#2B7A34 gives 5.3:1 contrast with white) */
+    --accent: #2b7a34;
+    --accent-hover: #23652b;
+    --accent-on: #ffffff;
+    --accent-text: #22642a;
+    --accent-soft: #e9f5ec;
+
+    /* Semantic Status Tokens */
+    --green: #2b7a34;
+    --green-soft: #e9f5ec;
+    --green-text: #1f5c26;
+    --amber: #b4690e;
+    --amber-soft: #fef5e7;
+    --amber-text: #8c4f07;
+    --sky: #1d6fa5;
+    --sky-soft: #eaf4fc;
+    --sky-text: #145580;
+    --rose: #c4314b;
+    --rose-soft: #fdecef;
+    --rose-text: #9d2038;
+
+    --shadow-win: 0 12px 36px -10px rgba(12, 36, 25, 0.16), 0 0 0 1px rgba(12, 36, 25, 0.06);
+    --shadow-pop: 0 16px 40px -12px rgba(12, 36, 25, 0.22), 0 0 0 1px rgba(12, 36, 25, 0.08);
+    color-scheme: light;
+  }
+
+  :root[data-theme="dark"],
+  :root.dark {
+    --surface: #141b17;
+    --side: #101613;
+    --desk: #0b100d;
+    --hover: #1b2520;
+    --sel: #223028;
+    --line: #25332b;
+    --line-2: #33453b;
+    --text: #e7efe9;
+    --text-2: #a5b8ad;
+    --text-3: #7d9286;
+
+    --accent: #6cc274;
+    --accent-hover: #7fd086;
+    --accent-on: #0c170f;
+    --accent-text: #7fd086;
+    --accent-soft: #1a2d1f;
+
+    --green: #6cc274;
+    --green-soft: #1a2d1f;
+    --green-text: #89d890;
+    --amber: #e2a246;
+    --amber-soft: #2c2214;
+    --amber-text: #f0bc6b;
+    --sky: #5cb0e5;
+    --sky-soft: #142533;
+    --sky-text: #80c6f2;
+    --rose: #e56b7f;
+    --rose-soft: #31171c;
+    --rose-text: #f393a3;
+
+    --shadow-win: 0 14px 40px -10px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --shadow-pop: 0 18px 46px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    color-scheme: dark;
   }
 
   html {
@@ -13,12 +88,17 @@
 
   body {
     font-family: var(--font-sans);
-    color: #102119;
-    background-color: #f5f8f6;
+    color: var(--text);
+    background-color: var(--desk);
   }
 
   h1, h2, h3 {
     text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 }
 
@@ -34,7 +114,7 @@
 /* Subtle engineering scrollbars for dual-pane workspace */
 .pane-scroll {
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-color: var(--line-2) transparent;
 }
 
 .pane-scroll::-webkit-scrollbar {
@@ -47,12 +127,12 @@
 }
 
 .pane-scroll::-webkit-scrollbar-thumb {
-  background-color: #cbd5e1;
+  background-color: var(--line-2);
   border-radius: 3px;
 }
 
 .pane-scroll::-webkit-scrollbar-thumb:hover {
-  background-color: #94a3b8;
+  background-color: var(--text-3);
 }
 
 @media (prefers-reduced-motion: reduce) {
