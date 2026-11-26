@@ -6,7 +6,6 @@ import {
   Send,
   X,
 } from 'lucide-react';
-import { ASSETS } from '../../config/assets';
 import type {
   ChatAttachment,
   ChatThread,
@@ -140,12 +139,17 @@ export const CommunicationSection: React.FC<CommunicationSectionProps> = ({
       {/* Assigned VEZA Specialist Header */}
       <div className="bg-[var(--side)] border border-[var(--line)] rounded-lg p-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <img
-            src={ASSETS.engineerAvatar}
-            alt={`Специалист ВЕЗА ${activeThread.vezaSpecialist}`}
-            referrerPolicy="no-referrer"
-            className="w-9 h-9 rounded-full object-cover border border-[var(--line-2)] shrink-0"
-          />
+          <span
+            aria-hidden="true"
+            className="w-9 h-9 rounded-full border border-[var(--line-2)] bg-[var(--accent-soft)] text-[var(--accent-text)] text-xs font-semibold grid place-items-center shrink-0"
+          >
+            {activeThread.vezaSpecialist
+              .split(/\s+/)
+              .filter(Boolean)
+              .slice(0, 2)
+              .map((w) => w[0]?.toUpperCase() ?? '')
+              .join('')}
+          </span>
           <div className="min-w-0">
             <p className="text-sm font-semibold text-[var(--text)] truncate">
               {activeThread.vezaSpecialist}

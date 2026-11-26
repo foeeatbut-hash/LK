@@ -9,7 +9,7 @@
 | [tz/tz-3-hovs-specifikaciya.md](tz/tz-3-hovs-specifikaciya.md) | ТЗ 3: реестр позиций, ХОВС и спецификация по ГОСТ, комплектующие |
 | [tz/tz-1-raschety-proekt-pomoshchnik.md](tz/tz-1-raschety-proekt-pomoshchnik.md) | Первое ТЗ. Разделы 2 («Плашка проекта») и 3 («Помощник и сообщения») заменены ТЗ v2; остальное действует |
 
-Образец вида и поведения — `public/veza-cabinet.html`: разделы сверху,
+Образец вида и поведения — `docs/sample/veza-cabinet.html`: разделы сверху,
 вкладки, две панели, расчёты ОВиК с формулами.
 
 **Порядок приоритета при расхождении:**

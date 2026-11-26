@@ -173,7 +173,7 @@ export const VezaPublicPortal: React.FC<VezaPublicPortalProps> = ({
                 <div className="relative h-72 sm:h-96 lg:h-full min-h-[340px] rounded-xl overflow-hidden bg-slate-900 border border-[var(--line)]">
                   <img
                     src={ASSETS.heroAhu}
-                    alt="Модульная центральная приточно-вытяжная установка ВЕЗА ВЕРОСА в современной вентиляционной камере"
+                    alt="Приточно-вытяжная установка ВЕЗА — схема"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
@@ -255,7 +255,7 @@ export const VezaPublicPortal: React.FC<VezaPublicPortalProps> = ({
               <div className="h-56 bg-[var(--side)] overflow-hidden">
                 <img
                   src={ASSETS.verosaUnit}
-                  alt="Центральный кондиционер ВЕРОСА"
+                  alt="Центральный кондиционер ВЕРОСА — схема"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
@@ -300,7 +300,7 @@ export const VezaPublicPortal: React.FC<VezaPublicPortalProps> = ({
               <div className="h-56 bg-[var(--side)] overflow-hidden">
                 <img
                   src={ASSETS.vranFan}
-                  alt="Радиальный вентилятор ВЕЗА ВРАН"
+                  alt="Радиальный вентилятор ВЕЗА ВРАН — схема"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
