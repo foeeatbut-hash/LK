@@ -26,7 +26,7 @@ import {
   saveProjectSystems,
   setApiSimConfig,
   switchCurrentUser,
-} from '../api';
+} from '../api/local';
 import type { CalcField } from '../types/hvac';
 
 test('parseFieldInputWithUnits handles Russian decimals, thousands, unit conversions, and invalid input', () => {

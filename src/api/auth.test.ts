@@ -24,7 +24,7 @@ import {
   switchCurrentUser,
   validateInviteToken,
   verifyInviteEmailCode,
-} from './index';
+} from './local';
 
 function resetZeroLatency() {
   resetMockDb();

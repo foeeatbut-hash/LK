@@ -13,7 +13,7 @@ import {
   sendMessage,
   setApiSimConfig,
   switchCurrentUser,
-} from './index';
+} from './local';
 
 test.beforeEach(() => {
   setApiSimConfig({ latencyMs: 0, errorRate: 0 });

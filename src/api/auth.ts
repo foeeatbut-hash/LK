@@ -10,21 +10,15 @@ import type {
 import { ApiError, runMockRequest } from './client';
 import { eventLog } from './events';
 import { getDb } from './mockDb';
+import { getRuntime, pickActor } from './runtime';
 import { can, isVezaStaff } from './permissions';
 
 function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
 
-export const ROLE_TITLES: Record<UserRole, string> = {
-  designer_owner: 'Проектировщик · владелец проекта',
-  designer_member: 'Проектировщик · участник',
-  designer_viewer: 'Проектировщик · только чтение',
-  veza_engineer: 'Инженер ВЕЗА',
-  veza_manager: 'Менеджер ВЕЗА',
-  veza_head: 'Руководитель ВЕЗА',
-  admin: 'Администратор',
-};
+import { ROLE_TITLES } from './roles';
+export { ROLE_TITLES };
 
 const DESIGNER_ROLES: ReadonlySet<UserRole> = new Set([
   'designer_owner',
@@ -34,7 +28,8 @@ const DESIGNER_ROLES: ReadonlySet<UserRole> = new Set([
 
 function resolveActor(actor?: UserProfile): UserProfile {
   const db = getDb();
-  if (actor) return actor;
+  const given = pickActor(actor);
+  if (given) return given;
   if (!db.currentUserId) {
     throw new ApiError('FORBIDDEN', 'Требуется вход в учётную запись.');
   }
@@ -188,7 +183,7 @@ export async function createInvite(
     const now = new Date();
     const days = Math.max(1, Math.min(30, input.expiresInDays ?? 14));
     const expiresAt = new Date(now.getTime() + days * 24 * 60 * 60 * 1000).toISOString();
-    const token = `veza-${Math.random().toString(36).slice(2, 8)}-${Date.now().toString(36).slice(-4)}`;
+    const token = `veza-${getRuntime().makeToken()}`;
 
     const record: InviteRecord = {
       id: `inv-${Date.now()}`,
@@ -360,9 +355,13 @@ export async function sendInviteVerificationCode(
     if (!inv || computeEffectiveInviteStatus(inv) !== 'active') {
       throw new ApiError('VALIDATION', 'Личная ссылка неактивна.');
     }
-    // Deterministic 6-digit code in demo so manual/automated pilot walkthroughs are smooth
-    const code = '482910';
+    const code = getRuntime().makeCode('email');
     db.emailCodesByToken[inv.token] = code;
+    getRuntime().sendMail?.({
+      to: inv.email,
+      subject: 'Код подтверждения кабинета ВЕЗА',
+      text: `Код подтверждения: ${code}. Действует 10 минут.`,
+    });
     return { email: inv.email, demoCode: code, expiresInSec: 600 };
   });
 }
@@ -448,7 +447,7 @@ export async function completeInviteRegistration(
       user.accessGrantedAt = nowIso;
     }
 
-    db.passwordsByEmail[emailLower] = input.password;
+    db.passwordsByEmail[emailLower] = getRuntime().hashPassword(input.password);
     inv.status = 'used';
     inv.usedAt = nowIso;
     inv.usedByUserId = user.id;
@@ -510,7 +509,7 @@ export async function signInWithPassword(
 
     const user = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
     const savedPass = db.passwordsByEmail[cleanEmail];
-    if (!user || savedPass !== password) {
+    if (!user || !getRuntime().verifyPassword(savedPass, password)) {
       throw new ApiError('FORBIDDEN', 'Неверная электронная почта или пароль.');
     }
 
@@ -565,8 +564,13 @@ export async function requestPasswordReset(
     if (!user) {
       throw new ApiError('NOT_FOUND', 'Учётная запись с таким адресом почты не найдена.');
     }
-    const code = '731904';
+    const code = getRuntime().makeCode('reset');
     db.resetCodesByEmail[cleanEmail] = code;
+    getRuntime().sendMail?.({
+      to: cleanEmail,
+      subject: 'Восстановление пароля кабинета ВЕЗА',
+      text: `Код восстановления: ${code}.`,
+    });
     return { email: cleanEmail, demoCode: code };
   });
 }
@@ -585,7 +589,7 @@ export async function confirmPasswordReset(
     if (newPassword.length < 8) {
       throw new ApiError('VALIDATION', 'Новый пароль должен содержать минимум 8 символов.');
     }
-    db.passwordsByEmail[cleanEmail] = newPassword;
+    db.passwordsByEmail[cleanEmail] = getRuntime().hashPassword(newPassword);
     delete db.resetCodesByEmail[cleanEmail];
     return { ok: true };
   });
@@ -600,13 +604,13 @@ export async function changePassword(
     const db = getDb();
     const user = resolveActor(actor);
     const key = user.email.toLowerCase();
-    if (db.passwordsByEmail[key] !== currentPassword) {
+    if (!getRuntime().verifyPassword(db.passwordsByEmail[key], currentPassword)) {
       throw new ApiError('FORBIDDEN', 'Текущий пароль указан неверно.');
     }
     if (newPassword.length < 8) {
       throw new ApiError('VALIDATION', 'Новый пароль должен содержать минимум 8 символов.');
     }
-    db.passwordsByEmail[key] = newPassword;
+    db.passwordsByEmail[key] = getRuntime().hashPassword(newPassword);
 
     eventLog.record({
       actor: user,

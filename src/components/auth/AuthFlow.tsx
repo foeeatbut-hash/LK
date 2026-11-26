@@ -17,6 +17,7 @@ import {
 import {
   ApiError,
   DEMO_DEFAULT_PASSWORD,
+  DEMO_MODE,
   ROLE_TITLES,
   completeInviteRegistration,
   confirmPasswordReset,
@@ -979,6 +980,7 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
           </section>
 
           {/* Right Pilot Verification Panel: Test Invite Links & All 7 Roles */}
+          {DEMO_MODE && (
           <aside className="lg:col-span-5 space-y-4">
             {/* Test Personal Links */}
             <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-5 space-y-3">
@@ -1062,6 +1064,7 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
               </div>
             </div>
           </aside>
+          )}
         </div>
       </main>
     </div>

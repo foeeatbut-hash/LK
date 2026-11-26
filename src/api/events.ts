@@ -35,6 +35,11 @@ export class EventLog {
     this.seq = this.events.length + 1;
   }
 
+  /** Все события — для сохранения на диск. */
+  snapshot(): AuditEvent[] {
+    return this.events.map((e) => ({ ...e, readBy: [...e.readBy] }));
+  }
+
   clear(): void {
     this.events = [];
     this.seq = 1;

@@ -10,4 +10,10 @@ export default defineConfig({
       '@': path.resolve(__dirname, '.'),
     },
   },
+  server: {
+    // При разработке интерфейс на 5173, сервер кабинета (npm start) — на 3000.
+    proxy: {
+      '/api': 'http://127.0.0.1:3000',
+    },
+  },
 });
