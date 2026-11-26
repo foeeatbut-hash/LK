@@ -41,7 +41,7 @@ function pluralRu(n: number, one: string, few: string, many: string): string {
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
- * 1. ProjectMenuPopover — 400 px popover per docs/tz/tz-2.md §1.1 (Ctrl+P)
+ * 1. ProjectMenuPopover — 400 px popover per docs/lkout/tz/tz-2.md §1.1 (Ctrl+P)
  * ────────────────────────────────────────────────────────────────────────── */
 
 interface ProjectMenuPopoverProps {

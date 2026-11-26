@@ -1579,7 +1579,7 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
 
   return (
     <div className="min-h-screen h-screen flex flex-col bg-[var(--desk)] text-[var(--text)] overflow-hidden">
-      {/* Top Bar — 52px single-row Flux chrome per docs/tz/tz-2.md §1 */}
+      {/* Top Bar — 52px single-row Flux chrome per docs/lkout/tz/tz-2.md §1 */}
       <header className="h-[52px] shrink-0 bg-[var(--surface)] border-b border-[var(--line)] px-3 sm:px-4 flex items-center justify-between gap-2 z-30">
         {/* Left: Brand + Primary Sections with expanding panels */}
         <div className="flex items-center gap-1.5 min-w-0">

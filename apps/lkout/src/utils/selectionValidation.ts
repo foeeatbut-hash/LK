@@ -288,7 +288,7 @@ export function evaluatePositionValidation(
   const hasWarnOrError = checks.some((c) => !c.passed);
   const autoStatus: 'auto_ok' | 'auto_warn' = hasWarnOrError ? 'auto_warn' : 'auto_ok';
 
-  // Risk rules per docs/decisions.md §P2 ("alwaysCheck")
+  // Risk rules per docs/lkout/decisions.md §P2 ("alwaysCheck")
   const riskReasons: string[] = [];
   if (isSmoke) {
     riskReasons.push('Противодымная техника (ДУ / ПД / огнезадерживающий клапан)');
