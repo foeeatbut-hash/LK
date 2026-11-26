@@ -13,6 +13,7 @@ import { ApiError, setApiSimConfig } from '../src/api/client';
 import { eventLog } from '../src/api/events';
 import { createEmptyDbState, getDb, replaceDb, type MockDbState } from '../src/api/mockDb';
 import { configureRuntime } from '../src/api/runtime';
+import { isVezaStaff } from '../src/api/permissions';
 import { RPC_NAMES } from '../src/api/rpcNames';
 import type { AuditEvent, UserProfile } from '../src/types/domain';
 
@@ -20,7 +21,8 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const DATA_DIR = path.resolve(process.env.LK_DATA_DIR ?? path.join(ROOT, 'data'));
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const OUTBOX_FILE = path.join(DATA_DIR, 'почта.txt');
-const FIRST_LOGIN_FILE = path.join(DATA_DIR, 'первый-вход.txt');
+const STAFF_KEY_FILE = path.join(DATA_DIR, 'staff.key');
+const SYSTEM_USER_ID = 'u-system';
 const DIST_DIR = path.join(ROOT, 'dist');
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.LK_HOST ?? '127.0.0.1';
@@ -78,33 +80,35 @@ setApiSimConfig({ latencyMs: 0, errorRate: 0 });
 
 // ---------- хранилище ----------
 
+// Кабинет — только для проектировщиков. Приглашения выдаёт ВЕЗА; пока
+// внутренней системы нет — командой «npm run invite» (ПРИГЛАСИТЬ.cmd)
+// от имени служебной записи «ВЕЗА». Войти под ней нельзя: у неё нет пароля,
+// а вход сотрудников ВЕЗА в этот кабинет закрыт.
 function bootstrapState(): MockDbState {
   const state = createEmptyDbState();
   const now = new Date().toISOString();
   state.organizations.push({ id: 'org-veza', name: 'ООО «ВЕЗА»', city: 'Москва', isVeza: true });
-  const email = (process.env.LK_ADMIN_EMAIL ?? 'admin@veza.local').toLowerCase();
-  const password = randomBytes(6).toString('base64url');
-  const admin: UserProfile = {
-    id: 'u-admin',
-    name: 'Администратор',
-    initials: 'АД',
-    email,
+  const system: UserProfile = {
+    id: SYSTEM_USER_ID,
+    name: 'ВЕЗА',
+    initials: 'В',
+    email: 'cabinet@veza.local',
     role: 'admin',
-    roleLabel: 'Администратор · ВЕЗА',
+    roleLabel: 'ВЕЗА',
     orgId: 'org-veza',
     orgName: 'ООО «ВЕЗА»',
     emailVerified: true,
     accessGrantedAt: now,
   };
-  state.users.push(admin);
-  state.passwordsByEmail[email] = hashPassword(password);
-  const note =
-    `Первый вход в кабинет\n\nПочта: ${email}\nПароль: ${password}\n\n` +
-    `После входа смените пароль в профиле, затем пригласите сотрудников и проектировщиков ` +
-    `в разделе «Приглашения». Этот файл можно удалить.\n`;
-  fs.writeFileSync(FIRST_LOGIN_FILE, note, 'utf8');
-  console.log(`\nСоздан администратор.\n  Почта:  ${email}\n  Пароль: ${password}\n  (записано в ${FIRST_LOGIN_FILE})\n`);
+  state.users.push(system);
   return state;
+}
+
+function ensureStaffKey(): string {
+  if (fs.existsSync(STAFF_KEY_FILE)) return fs.readFileSync(STAFF_KEY_FILE, 'utf8').trim();
+  const key = randomBytes(24).toString('base64url');
+  fs.writeFileSync(STAFF_KEY_FILE, key, 'utf8');
+  return key;
 }
 
 function loadState(): void {
@@ -121,7 +125,10 @@ function loadState(): void {
     saveNow();
   }
   getDb().currentUserId = null;
+  staffKey = ensureStaffKey();
 }
+
+let staffKey = '';
 
 function saveNow(): void {
   const db = getDb();
@@ -166,7 +173,8 @@ function sessionUser(req: IncomingMessage): { token: string; userId: string } | 
   const s = sessions[token];
   if (!s) return null;
   const ageMs = Date.now() - Date.parse(s.createdAt);
-  if (ageMs > SESSION_DAYS * 86_400_000 || !getDb().users.some((u) => u.id === s.userId)) {
+  const user = getDb().users.find((u) => u.id === s.userId);
+  if (ageMs > SESSION_DAYS * 86_400_000 || !user || isVezaStaff(user)) {
     delete sessions[token];
     return null;
   }
@@ -264,8 +272,16 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, name: string
   } catch (error) {
     outcome = { ok: false, error };
   }
-  const userAfter = db.currentUserId;
+  let userAfter = db.currentUserId;
   db.currentUserId = null;
+  const afterUser = userAfter ? db.users.find((u) => u.id === userAfter) : undefined;
+  if (afterUser && isVezaStaff(afterUser)) {
+    userAfter = null;
+    outcome = {
+      ok: false,
+      error: new ApiError('FORBIDDEN', 'Кабинет — для проектировщиков. Сотрудники ВЕЗА работают во внутренней системе.'),
+    };
+  }
 
   const headers: Record<string, string> = {};
   if ((session?.userId ?? null) !== userAfter) {
@@ -290,6 +306,66 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, name: string
       console.error(`Ошибка в ${name}:`, err);
       sendJson(res, 500, { code: 'NETWORK', message: 'Внутренняя ошибка сервера.' }, headers);
     }
+  }
+}
+
+// ---------- приглашения от ВЕЗА ----------
+
+function isLoopback(req: IncomingMessage): boolean {
+  const a = req.socket.remoteAddress ?? '';
+  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+}
+
+const DESIGNER_ROLES = new Set(['designer_owner', 'designer_member', 'designer_viewer']);
+
+/** Выдача личной ссылки проектировщику. Только с этого компьютера и
+ *  только с ключом из data/staff.key — это временная замена внутренней
+ *  системы ВЕЗА. */
+async function handleStaffInvite(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (req.method !== 'POST' || !isLoopback(req) || req.headers['x-staff-key'] !== staffKey) {
+    sendJson(res, 404, { code: 'NOT_FOUND', message: 'Нет такого адреса.' });
+    return;
+  }
+  let input: { email?: string; name?: string; org?: string; city?: string; role?: string; days?: number };
+  try {
+    input = JSON.parse(await readBody(req));
+  } catch {
+    sendJson(res, 400, { code: 'VALIDATION', message: 'Неверный формат запроса.' });
+    return;
+  }
+  const role = input.role ?? 'designer_owner';
+  if (!input.email || !input.org || !DESIGNER_ROLES.has(role)) {
+    sendJson(res, 400, { code: 'VALIDATION', message: 'Нужны почта и организация; роль — только проектировщика.' });
+    return;
+  }
+  const db = getDb();
+  const existing = db.organizations.find(
+    (o) => !o.isVeza && o.name.trim().toLowerCase() === input.org!.trim().toLowerCase(),
+  );
+  db.currentUserId = SYSTEM_USER_ID;
+  try {
+    const invite = await Api.createInvite({
+      email: input.email,
+      recipientName: input.name,
+      role: role as 'designer_owner',
+      orgId: existing?.id ?? '',
+      newOrgName: existing ? undefined : input.org,
+      newOrgCity: existing ? undefined : input.city || '—',
+      expiresInDays: input.days ?? 14,
+    });
+    db.currentUserId = null;
+    scheduleSave();
+    const base = process.env.LK_PUBLIC_URL ?? `http://localhost:${PORT}`;
+    sendJson(res, 200, {
+      link: `${base}/?invite=${encodeURIComponent(invite.token)}`,
+      email: invite.email,
+      orgName: invite.orgName,
+      expiresAt: invite.expiresAt,
+    });
+  } catch (err) {
+    db.currentUserId = null;
+    const e = err instanceof ApiError ? err : new ApiError('VALIDATION', 'Не удалось создать приглашение.');
+    sendJson(res, statusFor(e), { code: e.code, message: e.message });
   }
 }
 
@@ -333,6 +409,10 @@ const server = createServer((req, res) => {
   const match = url.pathname.match(/^\/api\/rpc\/([A-Za-z]+)$/);
   if (match) {
     void handleRpc(req, res, match[1]);
+    return;
+  }
+  if (url.pathname === '/api/staff/invite') {
+    void handleStaffInvite(req, res);
     return;
   }
   if (url.pathname.startsWith('/api/')) {

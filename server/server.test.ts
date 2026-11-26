@@ -1,5 +1,5 @@
 // Сквозная проверка сервера: настоящий процесс, пустое хранилище,
-// путь «администратор → приглашение → проектировщик → проект → заявка»,
+// путь «приглашение от ВЕЗА → проектировщик → проект → заявка»,
 // сохранение после перезапуска и защита от подмены пользователя.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +19,7 @@ let proc: ChildProcess | null = null;
 async function startServer(): Promise<void> {
   proc = spawn(process.execPath, ['--import', 'tsx', path.join(ROOT, 'server/index.ts')], {
     cwd: ROOT,
-    env: { ...process.env, PORT: String(PORT), LK_DATA_DIR: DATA, LK_ADMIN_EMAIL: 'admin@test.local' },
+    env: { ...process.env, PORT: String(PORT), LK_DATA_DIR: DATA },
     stdio: 'ignore',
   });
   for (let i = 0; i < 100; i++) {
@@ -58,9 +58,16 @@ class Client {
   }
 }
 
-function adminPassword(): string {
-  const note = fs.readFileSync(path.join(DATA, 'первый-вход.txt'), 'utf8');
-  return note.match(/Пароль: (\S+)/)![1];
+async function staffInvite(body: Record<string, unknown>, key?: string): Promise<{ status: number; body: any }> {
+  const res = await fetch(`${BASE}/api/staff/invite`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Staff-Key': key ?? fs.readFileSync(path.join(DATA, 'staff.key'), 'utf8').trim(),
+    },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json() };
 }
 
 function lastMailCode(): string {
@@ -75,7 +82,6 @@ after(async () => {
   fs.rmSync(DATA, { recursive: true, force: true });
 });
 
-const admin = new Client();
 const designer = new Client();
 let projectId = '';
 
@@ -94,31 +100,29 @@ test('демо-переключение пользователя закрыто'
   assert.equal(r.status, 404);
 });
 
-test('администратор входит по паролю из первого-вход.txt; пароль хранится не открытым текстом', async () => {
-  const bad = await admin.call('signInWithPassword', 'admin@test.local', 'неверный');
-  assert.equal(bad.status, 403);
-  const ok = await admin.call('signInWithPassword', 'admin@test.local', adminPassword());
-  assert.equal(ok.status, 200);
-  assert.ok(admin.cookie.startsWith('lk_session='));
-  const boot = await admin.call('fetchCabinetBootstrap');
-  assert.equal(boot.status, 200);
-  assert.equal(boot.result.projects.length, 0);
-  await new Promise((r) => setTimeout(r, 400));
-  const stored = fs.readFileSync(path.join(DATA, 'state.json'), 'utf8');
-  assert.ok(!stored.includes(adminPassword()));
+test('сотрудники ВЕЗА в кабинет проектировщиков не входят', async () => {
+  const r = await new Client().call('signInWithPassword', 'cabinet@veza.local', 'любой');
+  assert.equal(r.status, 403);
+  const ops = await new Client().call('reviewEquipmentPosition', {});
+  assert.equal(ops.status, 404, 'операции сотрудников закрыты');
+});
+
+test('приглашение выдаётся только с ключом ВЕЗА', async () => {
+  const bad = await staffInvite({ email: 'x@y.z', org: 'Бюро' }, 'wrong-key');
+  assert.equal(bad.status, 404);
+  const staffRole = await staffInvite({ email: 'x@y.z', org: 'Бюро', role: 'admin' });
+  assert.equal(staffRole.status, 400, 'роль сотрудника ВЕЗА не выдаётся');
 });
 
 test('приглашение → код на почту → регистрация проектировщика', async () => {
-  const inv = await admin.call('createInvite', {
+  const inv = await staffInvite({
     email: 'designer@bureau.test',
-    recipientName: 'Анна Проектова',
-    role: 'designer_owner',
-    orgId: '',
-    newOrgName: 'Бюро Тест',
-    newOrgCity: 'Новосибирск',
+    name: 'Анна Проектова',
+    org: 'Бюро Тест',
+    city: 'Новосибирск',
   });
   assert.equal(inv.status, 200, JSON.stringify(inv.body));
-  const token = inv.result.token as string;
+  const token = decodeURIComponent(String(inv.body.link).split('invite=')[1]);
   assert.match(token, /^veza-[0-9a-f]{24}$/);
 
   const sent = await designer.call('sendInviteVerificationCode', token);
@@ -165,8 +169,10 @@ test('проектировщик создаёт проект и заявку; ч
 });
 
 test('подмена пользователя в аргументах не даёт прав администратора', async () => {
-  const adminBoot = await admin.call('fetchCabinetBootstrap');
-  const fakeAdmin = adminBoot.result.currentUser;
+  const fakeAdmin = {
+    id: 'u-system', name: 'ВЕЗА', initials: 'В', email: 'cabinet@veza.local',
+    role: 'admin', roleLabel: 'ВЕЗА', orgId: 'org-veza', orgName: 'ООО «ВЕЗА»',
+  };
   const r = await designer.call('fetchCabinetBootstrap', fakeAdmin);
   assert.equal(r.status, 200);
   assert.equal(r.result.currentUser.role, 'designer_owner');

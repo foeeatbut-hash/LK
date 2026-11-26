@@ -17,7 +17,7 @@ call npm run build
 if errorlevel 1 ( echo Сборка не удалась. & pause & exit /b 1 )
 echo.
 echo Кабинет: http://localhost:3000  — данные хранятся в папке data.
-echo Пароль первого входа — в файле data\первый-вход.txt. Остановить — закрыть это окно.
+echo Пригласить проектировщика — ПРИГЛАСИТЬ.cmd. Остановить — закрыть это окно.
 start "" http://localhost:3000
 call npm start
 pause

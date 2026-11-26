@@ -1,5 +1,7 @@
 // Функции, которые сервер кабинета разрешает вызывать из браузера.
-// Демо-переключение пользователя и служебные функции мока сюда не входят.
+// Только операции проектировщика: работа сотрудников ВЕЗА (проверка
+// подборов, политика проверки) — во внутренней системе, а демо-переключение
+// пользователя и служебные функции мока сюда не входят.
 export const RPC_NAMES = [
   'fetchAuthOverview', 'fetchCabinetBootstrap', 'fetchPortalCounts',
   'createProject', 'createProjectWithData', 'updateProject', 'saveProjectRooms',
@@ -9,7 +11,7 @@ export const RPC_NAMES = [
   'sendMessage', 'markThreadRead', 'markNotificationRead', 'dismissNotification',
   'markAllNotificationsRead', 'listVisibleEvents', 'createRequirementFromCalc',
   'acceptSelectionVariant', 'updatePositionAccessories', 'reopenStaleRequirement',
-  'setVerificationPolicy', 'reviewEquipmentPosition', 'splitPartialRequestSubmission',
+  'splitPartialRequestSubmission',
   'addManualEquipmentPosition', 'createKpRequestFromSpec',
   'listOrganizations', 'listInvites', 'createInvite', 'revokeInvite', 'reissueInvite',
   'validateInviteToken', 'requestNewInviteLink', 'sendInviteVerificationCode',

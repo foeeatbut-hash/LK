@@ -16,3 +16,9 @@ test('демо-переключение пользователя не разре
   assert.ok(!(RPC_NAMES as readonly string[]).includes('switchCurrentUser'));
   assert.ok(!(RPC_NAMES as readonly string[]).includes('registerOtherDeviceSession'));
 });
+
+test('операции сотрудников ВЕЗА не открыты кабинету проектировщика', () => {
+  for (const name of ['setVerificationPolicy', 'reviewEquipmentPosition']) {
+    assert.ok(!(RPC_NAMES as readonly string[]).includes(name), name);
+  }
+});
