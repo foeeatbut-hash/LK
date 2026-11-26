@@ -6,30 +6,23 @@ import {
   Building2,
   CheckCircle2,
   KeyRound,
-  Link2,
   MailCheck,
   Moon,
   RefreshCw,
-  ShieldCheck,
   Sun,
   UserCheck,
 } from 'lucide-react';
 import {
   ApiError,
-  DEMO_DEFAULT_PASSWORD,
-  DEMO_MODE,
   ROLE_TITLES,
   completeInviteRegistration,
   confirmPasswordReset,
-  fetchAuthOverview,
   requestNewInviteLink,
   requestPasswordReset,
   sendInviteVerificationCode,
   signInWithPassword,
-  switchCurrentUser,
   validateInviteToken,
   verifyInviteEmailCode,
-  type AuthOverviewData,
   type InviteValidationResult,
 } from '../../api';
 import type {
@@ -73,14 +66,13 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
 }) => {
   const [mode, setMode] = useState<AuthScreenMode>(initialMode);
   const [inviteToken, setInviteToken] = useState<string>(initialInviteToken ?? '');
-  const [overview, setOverview] = useState<AuthOverviewData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<boolean>(false);
 
   // Login state
-  const [loginEmail, setLoginEmail] = useState<string>('a.kotova@yugproekt.ru');
-  const [loginPassword, setLoginPassword] = useState<string>(DEMO_DEFAULT_PASSWORD);
+  const [loginEmail, setLoginEmail] = useState<string>('');
+  const [loginPassword, setLoginPassword] = useState<string>('');
   const [otherDeviceMode, setOtherDeviceMode] = useState<boolean>(false);
 
   // Invite flow state
@@ -100,17 +92,11 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
   const [consentAccepted, setConsentAccepted] = useState<boolean>(false);
 
   // Reset password state
-  const [resetEmail, setResetEmail] = useState<string>('a.kotova@yugproekt.ru');
+  const [resetEmail, setResetEmail] = useState<string>('');
   const [resetStep, setResetStep] = useState<'request' | 'confirm' | 'done'>('request');
   const [resetCode, setResetCode] = useState<string>('');
   const [demoResetCode, setDemoResetCode] = useState<string | null>(null);
   const [resetNewPass, setResetNewPass] = useState<string>('');
-
-  useEffect(() => {
-    void fetchAuthOverview()
-      .then(setOverview)
-      .catch(() => {});
-  }, [mode]);
 
   const inspectToken = useCallback(async (token: string) => {
     setInviteToken(token);
@@ -154,19 +140,6 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
       onAuthenticated(user);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Ошибка входа. Проверьте данные.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleQuickRoleEntry = async (userId: string) => {
-    setError(null);
-    setBusy(true);
-    try {
-      const boot = await switchCurrentUser(userId);
-      onAuthenticated(boot.currentUser);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось войти под выбранной ролью.');
     } finally {
       setBusy(false);
     }
@@ -323,9 +296,9 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
       </header>
 
       <main className="flex-1 flex items-start justify-center px-4 py-8 sm:py-12">
-        <div className="w-full max-w-[960px] grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="w-full max-w-xl">
           {/* Primary Auth Card */}
-          <section className="lg:col-span-7 bg-[var(--surface)] border border-[var(--line)] rounded-xl p-6 sm:p-7 space-y-5">
+          <section className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-6 sm:p-7 space-y-5">
             {error && (
               <div
                 role="alert"
@@ -978,93 +951,6 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
               </div>
             )}
           </section>
-
-          {/* Right Pilot Verification Panel: Test Invite Links & All 7 Roles */}
-          {DEMO_MODE && (
-          <aside className="lg:col-span-5 space-y-4">
-            {/* Test Personal Links */}
-            <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-5 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold text-[var(--text)]">
-                <Link2 className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
-                <span>Проверка личных ссылок (пилот)</span>
-              </div>
-              <p className="text-xs text-[var(--text-2)]">
-                Откройте готовую ссылку, чтобы проверить регистрацию, истёкшую или уже
-                использованную ссылку.
-              </p>
-
-              <div className="space-y-1.5">
-                {(overview?.sampleInvites ?? []).map((inv) => (
-                  <button
-                    key={inv.token}
-                    type="button"
-                    onClick={() => void inspectToken(inv.token)}
-                    className="w-full p-2.5 text-left rounded-lg border border-[var(--line)] bg-[var(--side)] hover:bg-[var(--hover)] transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-medium text-[var(--text)] truncate">{inv.orgName}</span>
-                      <span className="inline-flex items-center gap-1 shrink-0 text-[11px]">
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            inv.status === 'active'
-                              ? 'bg-[var(--green)]'
-                              : inv.status === 'used'
-                                ? 'bg-[var(--sky)]'
-                                : 'bg-[var(--amber)]'
-                          }`}
-                          aria-hidden="true"
-                        />
-                        <span className="text-[var(--text-2)]">
-                          {inv.status === 'active'
-                            ? 'активна'
-                            : inv.status === 'used'
-                              ? 'использована'
-                              : inv.status === 'expired'
-                                ? 'истекла'
-                                : 'отозвана'}
-                        </span>
-                      </span>
-                    </div>
-                    <p className="text-[11px] font-mono-tech text-[var(--text-3)] mt-0.5 truncate">
-                      {inv.email} · {ROLE_TITLES[inv.role]}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Quick Role Entry for All 7 Roles */}
-            <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-5 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold text-[var(--text)]">
-                <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
-                <span>Быстрый вход по ролям (демо-пароль: {DEMO_DEFAULT_PASSWORD})</span>
-              </div>
-              <div className="divide-y divide-[var(--line)] border-t border-b border-[var(--line)]">
-                {(overview?.users ?? []).map((u) => (
-                  <div
-                    key={u.id}
-                    className="py-2 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-semibold text-[var(--text)] truncate">{u.name}</p>
-                      <p className="text-[11px] text-[var(--text-3)] truncate">
-                        {ROLE_TITLES[u.role]} · {u.orgName}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleQuickRoleEntry(u.id)}
-                      className="px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-text)] bg-[var(--accent-soft)] hover:bg-[var(--sel)] rounded-md whitespace-nowrap cursor-pointer"
-                    >
-                      Войти
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </aside>
-          )}
         </div>
       </main>
     </div>

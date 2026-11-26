@@ -72,7 +72,6 @@ interface ProjectSettingsSectionProps {
   canEdit: boolean;
   canArchive: boolean;
   canDelete: boolean;
-  canSee1C: boolean;
   initialGroup?: ProjectSettingsGroupId;
   onSaveProject: (
     projectId: string,
@@ -133,7 +132,6 @@ export const ProjectSettingsSection: React.FC<ProjectSettingsSectionProps> = ({
   canEdit,
   canArchive,
   canDelete,
-  canSee1C,
   initialGroup = 'general',
   onSaveProject,
   onSaveRooms,
@@ -1667,16 +1665,6 @@ export const ProjectSettingsSection: React.FC<ProjectSettingsSectionProps> = ({
                     <span className="font-medium text-[var(--text)]">{eng.name}</span>
                   </div>
                 ))}
-                {canSee1C && (
-                  <div className="py-2.5 flex items-center justify-between gap-2 bg-[var(--accent-soft)]/40 px-2.5 rounded-md mt-2">
-                    <span className="text-[var(--accent-text)] font-medium">
-                      Сделка в 1С (только сотрудникам ВЕЗА)
-                    </span>
-                    <span className="font-mono-tech font-semibold text-[var(--text)]">
-                      {draftSettings.vezaContact.crm1cDealId}
-                    </span>
-                  </div>
-                )}
               </div>
             </div>
           )}

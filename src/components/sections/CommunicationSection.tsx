@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Lock,
   Paperclip,
   Phone,
   Send,
@@ -17,7 +16,6 @@ interface CommunicationSectionProps {
   threads: ChatThread[];
   activeThreadId: string;
   requests: SelectionRequest[];
-  canWriteInternalNote?: boolean;
   prefillMessage?: string | null;
   onConsumePrefill?: () => void;
   onSelectThread: (threadId: string) => void;
@@ -25,7 +23,6 @@ interface CommunicationSectionProps {
     threadId: string,
     text: string,
     attachment?: ChatAttachment,
-    options?: { internal?: boolean },
   ) => void;
   onOpenRequestFromChat: (requestId: string) => void;
 }
@@ -40,7 +37,6 @@ export const CommunicationSection: React.FC<CommunicationSectionProps> = ({
   threads,
   activeThreadId,
   requests,
-  canWriteInternalNote = false,
   prefillMessage,
   onConsumePrefill,
   onSelectThread,
@@ -50,7 +46,6 @@ export const CommunicationSection: React.FC<CommunicationSectionProps> = ({
   const [draftText, setDraftText] = useState('');
   const [selectedAttachReqId, setSelectedAttachReqId] = useState<string>('');
   const [showAttachPicker, setShowAttachPicker] = useState(false);
-  const [asInternalNote, setAsInternalNote] = useState(false);
   const feedRef = useRef<HTMLDivElement | null>(null);
 
   const activeThread =
@@ -99,13 +94,10 @@ export const CommunicationSection: React.FC<CommunicationSectionProps> = ({
       };
     }
 
-    onSendMessage(activeThread.id, trimmed, attachment, {
-      internal: canWriteInternalNote && asInternalNote,
-    });
+    onSendMessage(activeThread.id, trimmed, attachment);
     setDraftText('');
     setSelectedAttachReqId('');
     setShowAttachPicker(false);
-    setAsInternalNote(false);
   };
 
   return (
@@ -171,20 +163,13 @@ export const CommunicationSection: React.FC<CommunicationSectionProps> = ({
       >
         {activeThread.messages.map((msg) => {
           const isUser = msg.sender === 'user';
-          const isInternal = Boolean(msg.internal);
           return (
             <div
               key={msg.id}
-              className={`flex flex-col ${isInternal ? 'items-stretch' : isUser ? 'items-end' : 'items-start'}`}
+              className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
             >
               <div className="flex items-center gap-2 text-[11px] text-[var(--text-3)] mb-1 px-1">
                 <span className="font-medium text-[var(--text-2)]">{msg.authorName}</span>
-                {isInternal && (
-                  <span className="inline-flex items-center gap-1 text-[var(--amber-text)]">
-                    <Lock className="w-3 h-3" aria-hidden="true" />
-                    <span>внутренняя заметка ВЕЗА</span>
-                  </span>
-                )}
                 <span aria-hidden="true">·</span>
                 <time dateTime={msg.timestamp} className="font-mono-tech">
                   {formatRelativeTimeRu(msg.timestamp)}
@@ -193,11 +178,9 @@ export const CommunicationSection: React.FC<CommunicationSectionProps> = ({
 
               <div
                 className={`rounded-lg px-3.5 py-2.5 text-xs leading-relaxed space-y-2 ${
-                  isInternal
-                    ? 'bg-[var(--amber-soft)] border border-[var(--line-2)] text-[var(--text)]'
-                    : isUser
-                      ? 'max-w-[90%] bg-[var(--accent)] text-[var(--accent-on)]'
-                      : 'max-w-[90%] bg-[var(--side)] border border-[var(--line)] text-[var(--text)]'
+                  isUser
+                    ? 'max-w-[90%] bg-[var(--accent)] text-[var(--accent-on)]'
+                    : 'max-w-[90%] bg-[var(--side)] border border-[var(--line)] text-[var(--text)]'
                 }`}
               >
                 <p>{msg.text}</p>
@@ -207,13 +190,13 @@ export const CommunicationSection: React.FC<CommunicationSectionProps> = ({
                     type="button"
                     onClick={() => onOpenRequestFromChat(msg.attachment!.refId)}
                     className={`w-full text-left p-2 rounded-md border text-[11px] transition-colors cursor-pointer ${
-                      isUser && !isInternal
+                      isUser
                         ? 'bg-black/15 border-white/25 hover:bg-black/25 text-[var(--accent-on)]'
                         : 'bg-[var(--surface)] border-[var(--line-2)] hover:border-[var(--accent)] text-[var(--text)]'
                     }`}
                   >
                     <p className="font-semibold">{msg.attachment.label}</p>
-                    <p className={isUser && !isInternal ? 'opacity-85' : 'text-[var(--text-2)]'}>
+                    <p className={isUser ? 'opacity-85' : 'text-[var(--text-2)]'}>
                       {msg.attachment.meta} · Открыть рядом
                     </p>
                   </button>
@@ -240,19 +223,6 @@ export const CommunicationSection: React.FC<CommunicationSectionProps> = ({
 
       {/* Composer */}
       <form onSubmit={handleSubmit} className="space-y-2">
-        {canWriteInternalNote && (
-          <label className="inline-flex items-center gap-2 text-xs text-[var(--text-2)] cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={asInternalNote}
-              onChange={(e) => setAsInternalNote(e.target.checked)}
-              className="accent-[var(--accent)] w-3.5 h-3.5 rounded cursor-pointer"
-            />
-            <Lock className="w-3 h-3 text-[var(--amber-text)]" aria-hidden="true" />
-            <span>Внутренняя заметка ВЕЗА (не видна проектировщику)</span>
-          </label>
-        )}
-
         {showAttachPicker && (
           <div className="p-2.5 bg-[var(--side)] border border-[var(--line)] rounded-lg flex items-center gap-2">
             <label htmlFor="chat-attach-req" className="text-xs text-[var(--text-2)] shrink-0">
@@ -308,11 +278,7 @@ export const CommunicationSection: React.FC<CommunicationSectionProps> = ({
               type="text"
               value={draftText}
               onChange={(e) => setDraftText(e.target.value)}
-              placeholder={
-                asInternalNote
-                  ? 'Внутренняя заметка для коллег ВЕЗА...'
-                  : 'Напишите сообщение (например, уточнить габарит ВЕРОСА)...'
-              }
+              placeholder="Напишите сообщение (например, уточнить габарит ВЕРОСА)..."
               className="w-full h-9 px-3 text-sm bg-[var(--surface)] text-[var(--text)] border border-[var(--line-2)] rounded-md focus:outline-none focus:border-[var(--accent)]"
             />
           </div>

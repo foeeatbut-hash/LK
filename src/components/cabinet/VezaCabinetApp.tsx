@@ -5,7 +5,6 @@ import {
   ArrowLeftRight,
   Bell,
   Calculator,
-  Check,
   ChevronDown,
   CircleDashed,
   Columns2,
@@ -43,28 +42,23 @@ import {
   deleteRequest,
   detachCalculationFromChain,
   dismissNotification,
-  DEMO_MODE,
   fetchCabinetBootstrap,
   markAllNotificationsRead,
   markNotificationRead,
   markThreadRead,
   reopenStaleRequirement,
-  reviewEquipmentPosition,
   saveCalculation,
   saveProjectRooms,
   saveProjectSystems,
   sendMessage,
-  setVerificationPolicy,
   signOut,
   splitPartialRequestSubmission,
-  switchCurrentUser,
   transferProjectOrganization,
   updatePositionAccessories,
   updateProject,
   updateRequest,
   type CabinetBootstrapData,
   type CreateRequirementInput,
-  type ReviewPositionInput,
 } from '../../api';
 import type {
   Accessory,
@@ -81,7 +75,6 @@ import type {
   SavedCalculation,
   SelectionRequest,
   ThemeMode,
-  VerificationPolicy,
   VezaCatalogUnit,
   WorkspaceSection,
 } from '../../types/hvac';
@@ -273,7 +266,6 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [switchingUser, setSwitchingUser] = useState<boolean>(false);
 
   // Page-wide current project (Step 1.2: synced with URL ?project=<id>)
   const explicitNoProjectRef = useRef<boolean>(
@@ -344,7 +336,7 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
     category?: EquipmentCategory | 'all';
     airflow?: number;
     pressure?: number;
-    tab?: 'modules' | 'catalog' | 'review';
+    tab?: 'modules' | 'catalog';
     key: number;
   }>({ key: 0 });
   const [activeRequirementId, setActiveRequirementId] = useState<string | null>(null);
@@ -721,27 +713,6 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
   };
 
   // Mutations via src/api/*
-  const handleSwitchUser = async (userId: string) => {
-    setProfileMenuOpen(false);
-    setSwitchingUser(true);
-    setActionError(null);
-    try {
-      const next = await switchCurrentUser(userId);
-      setData(next);
-      const nextProjId =
-        activeProjectId && next.projects.some((p) => p.id === activeProjectId)
-          ? activeProjectId
-          : next.projects[0]?.id ?? null;
-      selectCurrentProject(nextProjId);
-      setActiveThreadId(next.threads[0]?.id ?? '');
-      setActiveRequestId(null);
-    } catch (err) {
-      showActionError(err);
-    } finally {
-      setSwitchingUser(false);
-    }
-  };
-
   const handleSignOut = useCallback(async () => {
     setProfileMenuOpen(false);
     try {
@@ -978,27 +949,6 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
     }
   };
 
-  const handleChangeVerificationPolicy = async (policy: VerificationPolicy) => {
-    setActionError(null);
-    try {
-      await setVerificationPolicy(policy);
-      await reloadCabinet(true);
-    } catch (err) {
-      showActionError(err);
-    }
-  };
-
-  const handleReviewPosition = async (input: ReviewPositionInput) => {
-    setActionError(null);
-    try {
-      await reviewEquipmentPosition(input);
-      await reloadCabinet(true);
-    } catch (err) {
-      showActionError(err);
-      throw err;
-    }
-  };
-
   const handleSplitPartialRequest = async (params: {
     sourceRequestId: string;
     selectedItemIds: string[];
@@ -1109,11 +1059,10 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
     threadId: string,
     text: string,
     attachment?: ChatAttachment,
-    options?: { internal?: boolean },
   ) => {
     setActionError(null);
     try {
-      await sendMessage(threadId, text, attachment, options);
+      await sendMessage(threadId, text, attachment);
       await reloadCabinet(true);
     } catch (err) {
       showActionError(err);
@@ -1247,7 +1196,6 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
       tabProject ?? activeProject ?? data.projects[0],
     );
     const canCreateProj = can(data.currentUser, 'project:create');
-    const canWriteInternal = can(data.currentUser, 'internal_note:write');
 
     switch (tab.section) {
       case 'summary':
@@ -1329,7 +1277,6 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
             canEdit={can(data.currentUser, 'project:edit', settingsProject ?? undefined)}
             canArchive={can(data.currentUser, 'project:archive', settingsProject ?? undefined)}
             canDelete={can(data.currentUser, 'project:delete', settingsProject ?? undefined)}
-            canSee1C={can(data.currentUser, 'crm_1c:read')}
             initialGroup={settingsInitialGroup}
             onSaveProject={handleUpdateProjectSettings}
             onSaveRooms={handleSaveProjectRooms}
@@ -1398,7 +1345,6 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
             projects={data.projects}
             requirements={data.requirements}
             positions={data.positions}
-            verificationPolicy={data.verificationPolicy}
             activeRequirementId={activeRequirementId}
             activeProjectId={tab.projectId ?? activeProjectId}
             canWrite={canWriteProject}
@@ -1413,8 +1359,6 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
             onAcceptVariant={handleAcceptSelectionVariant}
             onReopenStaleRequirement={handleReopenStaleRequirement}
             onUpdatePositionAccessories={handleUpdatePositionAccessories}
-            onChangeVerificationPolicy={handleChangeVerificationPolicy}
-            onReviewPosition={handleReviewPosition}
             onAddUnitToDraft={(item, projId) => {
               void handleCreateDraft(projId || activeProjectId || undefined, item, true);
             }}
@@ -1462,7 +1406,7 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
             onAddManualPosition={handleAddManualPosition}
             onCreateKpFromSpec={handleCreateKpFromSpec}
             onOpenSelection={() => {
-              setSelectionSeed((s) => ({ ...s, tab: 'review', key: s.key + 1 }));
+              setSelectionSeed((s) => ({ ...s, tab: 'modules', key: s.key + 1 }));
               navigateToSection('selection', {
                 beside: true,
                 projectId: equipProject?.id ?? tab.projectId,
@@ -1530,14 +1474,13 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
             threads={data.threads}
             activeThreadId={activeThreadId}
             requests={data.requests}
-            canWriteInternalNote={canWriteInternal}
             prefillMessage={chatPrefill}
             onConsumePrefill={() => setChatPrefill(null)}
             onSelectThread={(id) => {
               void handleSelectThread(id);
             }}
-            onSendMessage={(threadId, text, attachment, opts) => {
-              void handleSendMessage(threadId, text, attachment, opts);
+            onSendMessage={(threadId, text, attachment) => {
+              void handleSendMessage(threadId, text, attachment);
             }}
             onOpenRequestFromChat={(reqId) => {
               const req = data.requests.find((r) => r.id === reqId);
@@ -2022,7 +1965,7 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                 aria-haspopup="menu"
                 className="h-full inline-flex items-center justify-center px-2.5 text-[11px] font-bold text-[var(--accent)] hover:bg-[var(--hover)] rounded-r-md transition-colors whitespace-nowrap cursor-pointer"
               >
-                {switchingUser ? '…' : data.currentUser.initials}
+                {data.currentUser.initials}
               </button>
 
               {/* 400px Project Menu Popover (Ctrl+P) */}
@@ -2144,43 +2087,6 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                       </button>
                     </div>
                   </div>
-
-                  {DEMO_MODE && (
-                  <div className="px-3.5 py-2.5 border-b border-[var(--line)]">
-                    <p className="text-[11px] font-semibold text-[var(--text-3)] mb-1.5">
-                      Переключить роль (7 ролей пилота)
-                    </p>
-                    <div className="space-y-1 max-h-48 overflow-y-auto pr-0.5">
-                      {data.users.map((u) => {
-                        const isCurrent = u.id === data.currentUser.id;
-                        return (
-                          <button
-                            key={u.id}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={isCurrent}
-                            onClick={() => void handleSwitchUser(u.id)}
-                            className={`w-full px-2.5 py-1.5 rounded-lg text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
-                              isCurrent
-                                ? 'bg-[var(--sel)] text-[var(--text)] font-semibold'
-                                : 'text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--hover)]'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <p className="truncate text-[var(--text)]">{u.name}</p>
-                              <p className="text-[11px] text-[var(--text-3)] truncate">
-                                {u.roleLabel} · {u.orgName}
-                              </p>
-                            </div>
-                            {isCurrent && (
-                              <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  )}
 
                   {/* Footer actions */}
                   <div className="px-2 pt-1.5 space-y-0.5">

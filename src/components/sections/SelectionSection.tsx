@@ -18,11 +18,8 @@ import type {
   HvacProject,
   RequestEquipmentItem,
   Requirement,
-  VerificationPolicy,
   VezaCatalogUnit,
 } from '../../types/hvac';
-import { sortEngineerReviewQueue } from '../../utils/selectionValidation';
-import { EngineerReviewQueue } from './EngineerReviewQueue';
 import { SelectionModuleWorkspace } from './SelectionModuleWorkspace';
 
 interface SelectionSectionProps {
@@ -30,14 +27,13 @@ interface SelectionSectionProps {
   projects: HvacProject[];
   requirements?: Requirement[];
   positions?: EquipmentPosition[];
-  verificationPolicy?: VerificationPolicy;
   activeRequirementId?: string | null;
   activeProjectId?: string | null;
   canWrite?: boolean;
   initialCategory?: EquipmentCategory | 'all';
   initialAirflow?: number;
   initialPressure?: number;
-  initialTab?: 'modules' | 'catalog' | 'review';
+  initialTab?: 'modules' | 'catalog';
   onSyncQuery?: (airflowM3h?: number, pressurePa?: number, category?: EquipmentCategory | 'all') => void;
   onSelectRequirement?: (requirementId: string) => void;
   onCreateManualRequirement?: (input: {
@@ -55,15 +51,6 @@ interface SelectionSectionProps {
   }) => Promise<EquipmentPosition | null>;
   onReopenStaleRequirement?: (requirementId: string) => Promise<void>;
   onUpdatePositionAccessories?: (positionId: string, accessories: Accessory[]) => Promise<void>;
-  onChangeVerificationPolicy?: (policy: VerificationPolicy) => Promise<void>;
-  onReviewPosition?: (input: {
-    positionId: string;
-    decision: 'in_review' | 'verified' | 'corrected' | 'rejected';
-    note?: string;
-    correctedModel?: string;
-    correctedExecution?: string;
-    rejectionHint?: string;
-  }) => Promise<void>;
   onAddUnitToDraft: (
     item: Omit<RequestEquipmentItem, 'id'>,
     projectId: string,
@@ -93,7 +80,6 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
   projects,
   requirements = [],
   positions = [],
-  verificationPolicy = 'full',
   activeRequirementId = null,
   activeProjectId,
   canWrite = true,
@@ -107,13 +93,11 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
   onAcceptVariant,
   onReopenStaleRequirement,
   onUpdatePositionAccessories,
-  onChangeVerificationPolicy,
-  onReviewPosition,
   onAddUnitToDraft,
   onDiscussUnitInChat,
   onDiscussPositionInChat,
 }) => {
-  const [viewMode, setViewMode] = useState<'modules' | 'catalog' | 'review'>(
+  const [viewMode, setViewMode] = useState<'modules' | 'catalog'>(
     initialTab ?? (activeRequirementId || requirements.length > 0 ? 'modules' : 'catalog'),
   );
   const [localSelectedReqId, setLocalSelectedReqId] = useState<string | null>(activeRequirementId);
@@ -263,14 +247,9 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
     [positions, currentProject],
   );
 
-  const reviewQueueCount = useMemo(
-    () => sortEngineerReviewQueue(positions).length,
-    [positions],
-  );
-
   return (
     <div className="space-y-5">
-      {/* Top mode switch: Step 1.6 Modules vs Step 1.7 Verification Queue vs Quick Catalog */}
+      {/* Top mode switch: модули и быстрый каталог */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           role="tablist"
@@ -291,27 +270,6 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
           >
             Требования и модули ВЕЗА ({projectReqCount} / {projectPosCount})
           </button>
-          {onReviewPosition && onChangeVerificationPolicy && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'review'}
-              data-testid="selection-tab-review"
-              onClick={() => setViewMode('review')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
-                viewMode === 'review'
-                  ? 'bg-[var(--surface)] text-[var(--text)] font-semibold shadow-xs'
-                  : 'text-[var(--text-2)] hover:text-[var(--text)]'
-              }`}
-            >
-              <span>Проверка подборов ВЕЗА</span>
-              {reviewQueueCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded bg-[var(--amber-soft)] text-[var(--amber-text)] text-[10px] font-mono-tech font-bold">
-                  {reviewQueueCount}
-                </span>
-              )}
-            </button>
-          )}
           <button
             type="button"
             role="tab"
@@ -329,15 +287,7 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
         </div>
       </div>
 
-      {viewMode === 'review' && onReviewPosition && onChangeVerificationPolicy ? (
-        <EngineerReviewQueue
-          positions={positions}
-          projects={projects}
-          policy={verificationPolicy}
-          onChangePolicy={onChangeVerificationPolicy}
-          onReviewPosition={onReviewPosition}
-        />
-      ) : viewMode === 'modules' && onAcceptVariant && onCreateManualRequirement && onReopenStaleRequirement && onUpdatePositionAccessories ? (
+      {viewMode === 'modules' && onAcceptVariant && onCreateManualRequirement && onReopenStaleRequirement && onUpdatePositionAccessories ? (
         <SelectionModuleWorkspace
           project={currentProject}
           catalog={catalog}

@@ -5,11 +5,9 @@ import {
   Columns2,
   FilePenLine,
   FolderKanban,
-  Lock,
   MessageSquare,
   Plus,
 } from 'lucide-react';
-import { isVezaStaff } from '../../api';
 import type {
   AuditEvent,
   ChatThread,
@@ -51,7 +49,6 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
   const [scope, setScope] = useState<'current' | 'all'>(
     activeProject ? 'current' : 'all',
   );
-  const staff = isVezaStaff(currentUser);
 
   const filterByProject = <T extends { projectId?: string }>(list: T[]): T[] => {
     if (scope === 'all' || !activeProject) return list;
@@ -86,9 +83,8 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
 
     for (const req of scopedRequests) {
       const proj = projectById.get(req.projectId);
-      const isMyTurn = staff
-        ? req.status === 'exact_review' || req.turn === 'veza'
-        : req.status === 'draft' || req.status === 'preliminary' || req.turn === 'designer';
+      const isMyTurn =
+        req.status === 'draft' || req.status === 'preliminary' || req.turn === 'designer';
 
       if (!isMyTurn) continue;
       out.push({
@@ -100,7 +96,7 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
             ? 'Предварительный подбор готов — проверьте габариты и уточните напор'
             : req.status === 'draft'
               ? `Черновик · ${req.items.length} поз. · можно отправить с неполными данными`
-              : 'Заявка ожидает проверки инженера ВЕЗА',
+              : 'Нужен ваш ответ по заявке',
         projectLabel: scope === 'all' ? proj?.shortName || proj?.name : undefined,
         actionLabel: req.status === 'draft' ? 'Дополнить' : 'Открыть',
         onAction: () => onOpenRequest(req.id, false),
@@ -111,7 +107,7 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
     for (const thread of scopedThreads) {
       const proj = projectById.get(thread.projectId);
       const hasUnread = thread.unreadCount > 0;
-      const isTurn = staff ? thread.turn === 'veza' : thread.turn === 'designer';
+      const isTurn = thread.turn === 'designer';
       if (!hasUnread && !isTurn) continue;
       const last = thread.messages[thread.messages.length - 1];
       out.push({
@@ -129,7 +125,7 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
     }
 
     return out;
-  }, [scopedRequests, scopedThreads, projectById, scope, staff, onOpenRequest, onOpenThread]);
+  }, [scopedRequests, scopedThreads, projectById, scope, onOpenRequest, onOpenThread]);
 
   const draftRequests = useMemo(
     () => scopedRequests.filter((r) => r.status === 'draft'),
@@ -147,11 +143,9 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
               : 'Сводка по всем проектам'}
           </h2>
           <p className="text-xs text-[var(--text-2)] mt-0.5">
-            {staff
-              ? `${currentUser.roleLabel} · очередь подбора и лента событий`
-              : activeProject && scope === 'current'
-                ? `${activeProject.code || ''} · ${activeProject.city} · ${activeProject.stage}`
-                : `Доступно проектов: ${projects.length}`}
+            {activeProject && scope === 'current'
+              ? `${activeProject.code || ''} · ${activeProject.city} · ${activeProject.stage}`
+              : `Доступно проектов: ${projects.length}`}
           </p>
         </div>
 
@@ -213,7 +207,7 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
                 id="summary-turn-heading"
                 className="text-xs font-semibold text-[var(--text-2)]"
               >
-                {staff ? '1. Очередь и ответы' : '1. Ход за вами'}
+                1. Ход за вами
               </h3>
               <span className="text-xs font-mono-tech text-[var(--text-3)]">
                 {myTurnItems.length}
@@ -480,12 +474,6 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
                   </time>
                   <div className="min-w-0 flex-1">
                     <span className="font-medium text-[var(--text)]">{ev.actorName}</span>
-                    {ev.visibility === 'veza_only' && (
-                      <span className="inline-flex items-center gap-1 ml-2 text-[11px] text-[var(--amber-text)]">
-                        <Lock className="w-3 h-3" aria-hidden="true" />
-                        <span>только ВЕЗА</span>
-                      </span>
-                    )}
                     <span className="text-[var(--text-2)]"> — {ev.summary}</span>
                     {scope === 'all' && proj && (
                       <span className="text-[var(--text-3)]"> · {proj.shortName || proj.name}</span>

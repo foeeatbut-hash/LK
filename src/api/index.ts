@@ -8,15 +8,10 @@ export { ApiError } from './client';
 export { can, isDesigner, isVezaStaff } from './permissions';
 export { ROLE_TITLES } from './roles';
 
-/** Демо-вход отключён: пароль не подставляется, переключателя ролей нет. */
-export const DEMO_DEFAULT_PASSWORD = '';
-export const DEMO_MODE = false;
-
 type Fn<K extends keyof typeof Local> = (typeof Local)[K];
 
 export const fetchAuthOverview: Fn<'fetchAuthOverview'> = (...args) => rpc('fetchAuthOverview', args);
 export const fetchCabinetBootstrap: Fn<'fetchCabinetBootstrap'> = (...args) => rpc('fetchCabinetBootstrap', args);
-export const switchCurrentUser: Fn<'switchCurrentUser'> = (...args) => rpc('switchCurrentUser', args);
 export const fetchPortalCounts: Fn<'fetchPortalCounts'> = (...args) => rpc('fetchPortalCounts', args);
 export const createProject: Fn<'createProject'> = (...args) => rpc('createProject', args);
 export const createProjectWithData: Fn<'createProjectWithData'> = (...args) => rpc('createProjectWithData', args);
@@ -43,8 +38,6 @@ export const createRequirementFromCalc: Fn<'createRequirementFromCalc'> = (...ar
 export const acceptSelectionVariant: Fn<'acceptSelectionVariant'> = (...args) => rpc('acceptSelectionVariant', args);
 export const updatePositionAccessories: Fn<'updatePositionAccessories'> = (...args) => rpc('updatePositionAccessories', args);
 export const reopenStaleRequirement: Fn<'reopenStaleRequirement'> = (...args) => rpc('reopenStaleRequirement', args);
-export const setVerificationPolicy: Fn<'setVerificationPolicy'> = (...args) => rpc('setVerificationPolicy', args);
-export const reviewEquipmentPosition: Fn<'reviewEquipmentPosition'> = (...args) => rpc('reviewEquipmentPosition', args);
 export const splitPartialRequestSubmission: Fn<'splitPartialRequestSubmission'> = (...args) => rpc('splitPartialRequestSubmission', args);
 export const addManualEquipmentPosition: Fn<'addManualEquipmentPosition'> = (...args) => rpc('addManualEquipmentPosition', args);
 export const createKpRequestFromSpec: Fn<'createKpRequestFromSpec'> = (...args) => rpc('createKpRequestFromSpec', args);
@@ -65,5 +58,4 @@ export const confirmPasswordReset: Fn<'confirmPasswordReset'> = (...args) => rpc
 export const changePassword: Fn<'changePassword'> = (...args) => rpc('changePassword', args);
 export const updateMyProfile: Fn<'updateMyProfile'> = (...args) => rpc('updateMyProfile', args);
 export const listMySessions: Fn<'listMySessions'> = (...args) => rpc('listMySessions', args);
-export const registerOtherDeviceSession: Fn<'registerOtherDeviceSession'> = (...args) => rpc('registerOtherDeviceSession', args);
 export const revokeOtherSessions: Fn<'revokeOtherSessions'> = (...args) => rpc('revokeOtherSessions', args);

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
   AlertCircle,
   Building2,
@@ -17,7 +17,6 @@ import {
   ROLE_TITLES,
   can,
   createInvite,
-  isVezaStaff,
   reissueInvite,
   revokeInvite,
 } from '../../api';
@@ -50,34 +49,13 @@ export const InvitesSection: React.FC<InvitesSectionProps> = ({
   onOpenInviteLink,
 }) => {
   const canRead = can(currentUser, 'invite:read');
-  const canManagePartners = can(currentUser, 'invite:create_partner');
-  const staff = isVezaStaff(currentUser);
 
-  const allowedRoles: UserRole[] = useMemo(() => {
-    if (currentUser.role === 'admin' || currentUser.role === 'veza_head') {
-      return [
-        'designer_owner',
-        'designer_member',
-        'designer_viewer',
-        'veza_engineer',
-        'veza_manager',
-        'veza_head',
-      ];
-    }
-    if (currentUser.role === 'veza_manager') {
-      return ['designer_owner', 'designer_member', 'designer_viewer'];
-    }
-    return ['designer_member', 'designer_viewer'];
-  }, [currentUser.role]);
+  // Владелец приглашает коллег только в свою организацию и только с ролями проектировщика.
+  const allowedRoles: UserRole[] = ['designer_owner', 'designer_member', 'designer_viewer'];
 
   const [email, setEmail] = useState('');
   const [recipientName, setRecipientName] = useState('');
   const [role, setRole] = useState<UserRole>(allowedRoles[0]);
-  const [orgId, setOrgId] = useState<string>(
-    staff ? organizations.find((o) => !o.isVeza)?.id ?? organizations[0]?.id ?? '' : currentUser.orgId,
-  );
-  const [newOrgName, setNewOrgName] = useState('');
-  const [newOrgCity, setNewOrgCity] = useState('Москва');
   const [section, setSection] = useState<EngineeringSection>('ОВиК');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,8 +71,7 @@ export const InvitesSection: React.FC<InvitesSectionProps> = ({
             Управление приглашениями недоступно
           </h2>
           <p className="text-xs text-[var(--text-2)] leading-relaxed">
-            Выдавать личные ссылки может менеджер ВЕЗА, руководитель, администратор или владелец
-            проекта для коллег внутри своей организации.
+            Выдавать личные ссылки может владелец проекта для коллег внутри своей организации.
           </p>
         </div>
       </div>
@@ -123,16 +100,13 @@ export const InvitesSection: React.FC<InvitesSectionProps> = ({
         email,
         recipientName,
         role,
-        orgId: staff ? orgId : currentUser.orgId,
-        newOrgName: orgId === '__new__' ? newOrgName : undefined,
-        newOrgCity: orgId === '__new__' ? newOrgCity : undefined,
+        orgId: currentUser.orgId,
         section,
         expiresInDays: 14,
       });
       setCreatedLink(created);
       setEmail('');
       setRecipientName('');
-      setNewOrgName('');
       await onRefresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Не удалось создать ссылку.');
@@ -172,11 +146,11 @@ export const InvitesSection: React.FC<InvitesSectionProps> = ({
     <div className="space-y-6">
       <div>
         <h2 className="text-base font-bold text-[var(--text)]">
-          Личные ссылки-приглашения и организации
+          Приглашения коллег
         </h2>
         <p className="text-xs text-[var(--text-2)] mt-1">
-          Одноразовые ссылки действуют 14 дней. Организация и менеджер ВЕЗА закрепляются за
-          пользователем сразу при первом входе.
+          Одноразовые ссылки действуют 14 дней. Приглашённый коллега сразу попадает в вашу
+          организацию.
         </p>
       </div>
 
@@ -187,11 +161,7 @@ export const InvitesSection: React.FC<InvitesSectionProps> = ({
       >
         <div className="flex items-center gap-2 text-sm font-bold text-[var(--text)]">
           <UserPlus className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
-          <h3>
-            {canManagePartners
-              ? 'Пригласить партнёра или сотрудника'
-              : 'Пригласить коллегу в организацию'}
-          </h3>
+          <h3>Пригласить коллегу в организацию</h3>
         </div>
 
         {error && (
@@ -252,7 +222,7 @@ export const InvitesSection: React.FC<InvitesSectionProps> = ({
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="engineer@bureau.ru"
+              placeholder="colleague@bureau.ru"
               className={INPUT_CLASS}
             />
           </div>
@@ -290,26 +260,6 @@ export const InvitesSection: React.FC<InvitesSectionProps> = ({
           </div>
 
           <div>
-            <label htmlFor="inv-org" className="block text-xs font-medium text-[var(--text-2)] mb-1">
-              Организация
-            </label>
-            <select
-              id="inv-org"
-              disabled={!canManagePartners}
-              value={canManagePartners ? orgId : currentUser.orgId}
-              onChange={(e) => setOrgId(e.target.value)}
-              className={INPUT_CLASS}
-            >
-              {organizations.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name} ({o.city})
-                </option>
-              ))}
-              {canManagePartners && <option value="__new__">+ Новая организация...</option>}
-            </select>
-          </div>
-
-          <div>
             <label htmlFor="inv-section" className="block text-xs font-medium text-[var(--text-2)] mb-1">
               Раздел
             </label>
@@ -339,36 +289,6 @@ export const InvitesSection: React.FC<InvitesSectionProps> = ({
           </div>
         </div>
 
-        {canManagePartners && orgId === '__new__' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[var(--line)]">
-            <div>
-              <label htmlFor="inv-new-org" className="block text-xs font-medium text-[var(--text-2)] mb-1">
-                Название новой организации *
-              </label>
-              <input
-                id="inv-new-org"
-                type="text"
-                required
-                value={newOrgName}
-                onChange={(e) => setNewOrgName(e.target.value)}
-                placeholder="ООО «КлиматПроект»"
-                className={INPUT_CLASS}
-              />
-            </div>
-            <div>
-              <label htmlFor="inv-new-city" className="block text-xs font-medium text-[var(--text-2)] mb-1">
-                Город
-              </label>
-              <input
-                id="inv-new-city"
-                type="text"
-                value={newOrgCity}
-                onChange={(e) => setNewOrgCity(e.target.value)}
-                className={INPUT_CLASS}
-              />
-            </div>
-          </div>
-        )}
       </form>
 
       {/* Invites list */}
@@ -475,10 +395,12 @@ export const InvitesSection: React.FC<InvitesSectionProps> = ({
       <div className="space-y-2.5">
         <h3 className="text-sm font-bold text-[var(--text)] flex items-center gap-2">
           <Building2 className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
-          <span>Организации ({organizations.length})</span>
+          <span>Ваша организация</span>
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {organizations.map((org) => (
+          {organizations
+            .filter((org) => org.id === currentUser.orgId)
+            .map((org) => (
             <div
               key={org.id}
               className="p-3.5 bg-[var(--surface)] border border-[var(--line)] rounded-xl text-xs space-y-1"
@@ -489,9 +411,7 @@ export const InvitesSection: React.FC<InvitesSectionProps> = ({
                 {org.inn ? ` · ИНН ${org.inn}` : ''}
               </p>
               <p className="text-[11px] text-[var(--text-3)]">
-                {org.isVeza
-                  ? 'Производитель (внутренняя)'
-                  : `Менеджер ВЕЗА: ${org.assignedManagerName || 'не назначен'}`}
+                Менеджер ВЕЗА: {org.assignedManagerName || 'не назначен'}
               </p>
             </div>
           ))}
