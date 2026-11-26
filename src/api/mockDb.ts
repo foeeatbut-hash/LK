@@ -3,8 +3,10 @@ import {
   INITIAL_CALCULATIONS,
   INITIAL_EVENTS,
   INITIAL_INVITES,
+  INITIAL_POSITIONS,
   INITIAL_PROJECTS,
   INITIAL_REQUESTS,
+  INITIAL_REQUIREMENTS,
   INITIAL_ROOMS,
   INITIAL_SESSIONS,
   INITIAL_SYSTEMS,
@@ -14,15 +16,18 @@ import {
 } from '../data/seedData';
 import type {
   ChatThread,
+  EquipmentPosition,
   HvacProject,
   HvacSystem,
   InviteRecord,
   Organization,
+  Requirement,
   Room,
   SavedCalculation,
   SelectionRequest,
   UserProfile,
   UserSession,
+  VerificationPolicy,
   VezaCatalogUnit,
 } from '../types/hvac';
 import { eventLog } from './events';
@@ -40,11 +45,15 @@ export interface MockDbState {
   sessions: UserSession[];
   /** Currently authenticated user ID, or null when signed out. */
   currentUserId: string | null;
+  /** Verification policy per decisions.md §P2 ('full' default for pilot, 'risk' selective). */
+  verificationPolicy: VerificationPolicy;
   projects: HvacProject[];
   rooms: Room[];
   systems: HvacSystem[];
   catalog: VezaCatalogUnit[];
   calculations: SavedCalculation[];
+  requirements: Requirement[];
+  positions: EquipmentPosition[];
   requests: SelectionRequest[];
   threads: ChatThread[];
   /** Per-user server-side read revisions for notifications: userId -> (baseKey -> revisionKey) */
@@ -75,11 +84,14 @@ function createInitialState(): MockDbState {
     invites: clone(INITIAL_INVITES),
     sessions: clone(INITIAL_SESSIONS),
     currentUserId: DEMO_USERS[0].id,
+    verificationPolicy: 'full',
     projects: clone(INITIAL_PROJECTS),
     rooms: clone(INITIAL_ROOMS),
     systems: clone(INITIAL_SYSTEMS),
     catalog: clone(VEZA_CATALOG),
     calculations: clone(INITIAL_CALCULATIONS),
+    requirements: clone(INITIAL_REQUIREMENTS),
+    positions: clone(INITIAL_POSITIONS),
     requests: clone(INITIAL_REQUESTS),
     threads: clone(INITIAL_THREADS),
     notificationReadByUser: {},

@@ -104,6 +104,19 @@ interface CalculationsSectionProps {
     mode: 'without-pressure' | 'with-pressure',
   ) => void;
   onOpenSelectionWithAirflow: (airflowM3h: number, pressurePa?: number) => void;
+  onCreateSelectionRequirement?: (params: {
+    projectId: string;
+    systemTag: string;
+    category?: 'ahu' | 'fan' | 'valve' | 'heater';
+    airflowM3h: number;
+    pressurePa?: number;
+    heatKw?: number;
+    coolKw?: number;
+    sourceCalcId?: string;
+    sourceCalcTitle: string;
+    sourceCalcRevision: number;
+    preliminary?: boolean;
+  }) => Promise<void>;
   onOpenSettingsBeside?: (projectId: string, group?: 'climate' | 'rooms' | 'systems' | 'rules') => void;
   onSendCalcToChat?: (projectId: string, summaryText: string) => void;
 }
@@ -139,6 +152,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
   onDetachCalculation,
   onTransferToDraft,
   onOpenSelectionWithAirflow,
+  onCreateSelectionRequirement,
   onOpenSettingsBeside,
   onSendCalcToChat,
 }) => {
@@ -1220,12 +1234,32 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
                   <button
                     type="button"
                     role="menuitem"
+                    data-testid="calc-give-to-selection-req"
                     onClick={() => {
                       setGiveMenuOpen(false);
-                      onOpenSelectionWithAirflow(
-                        computeResult.airflowM3h,
-                        computeResult.estimatedPressurePa,
-                      );
+                      if (selectedProjectId && onCreateSelectionRequirement) {
+                        const inferredCat = systemTag.toLowerCase().startsWith('в') || systemTag.toLowerCase().startsWith('ду')
+                          ? 'fan'
+                          : 'ahu';
+                        void onCreateSelectionRequirement({
+                          projectId: selectedProjectId,
+                          systemTag,
+                          category: inferredCat,
+                          airflowM3h: computeResult.airflowM3h,
+                          pressurePa: computeResult.estimatedPressurePa,
+                          heatKw: computeResult.thermalPowerKw,
+                          coolKw: computeResult.mollierData?.coolingPowerKw,
+                          sourceCalcId: activeSavedCalc?.id,
+                          sourceCalcTitle: activeSavedCalc?.title || program.title,
+                          sourceCalcRevision: activeSavedCalc?.revision ?? 1,
+                          preliminary: fields.some((f) => f.source.kind === 'estimate'),
+                        });
+                      } else {
+                        onOpenSelectionWithAirflow(
+                          computeResult.airflowM3h,
+                          computeResult.estimatedPressurePa,
+                        );
+                      }
                     }}
                     className="w-full px-2.5 py-2 rounded-lg text-left text-xs text-[var(--text)] hover:bg-[var(--hover)] flex items-center gap-2 cursor-pointer"
                   >

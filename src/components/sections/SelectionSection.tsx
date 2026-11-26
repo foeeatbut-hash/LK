@@ -11,27 +11,65 @@ import {
   selectVezaUnits,
 } from '../../utils/hvacCalculations';
 import type {
+  Accessory,
   EquipmentCategory,
+  EquipmentPosition,
   ExecutionType,
   HvacProject,
   RequestEquipmentItem,
+  Requirement,
+  VerificationPolicy,
   VezaCatalogUnit,
 } from '../../types/hvac';
+import { sortEngineerReviewQueue } from '../../utils/selectionValidation';
+import { EngineerReviewQueue } from './EngineerReviewQueue';
+import { SelectionModuleWorkspace } from './SelectionModuleWorkspace';
 
 interface SelectionSectionProps {
   catalog: VezaCatalogUnit[];
   projects: HvacProject[];
+  requirements?: Requirement[];
+  positions?: EquipmentPosition[];
+  verificationPolicy?: VerificationPolicy;
+  activeRequirementId?: string | null;
   activeProjectId?: string | null;
   canWrite?: boolean;
   initialCategory?: EquipmentCategory | 'all';
   initialAirflow?: number;
   initialPressure?: number;
+  initialTab?: 'modules' | 'catalog' | 'review';
   onSyncQuery?: (airflowM3h?: number, pressurePa?: number, category?: EquipmentCategory | 'all') => void;
+  onSelectRequirement?: (requirementId: string) => void;
+  onCreateManualRequirement?: (input: {
+    projectId: string;
+    systemTag: string;
+    category: EquipmentCategory;
+    airflowM3h: number;
+    pressurePa?: number;
+    execution?: string;
+  }) => Promise<Requirement | null>;
+  onAcceptVariant?: (input: {
+    requirementId: string;
+    unitId: string;
+    preferredExecution?: string;
+  }) => Promise<EquipmentPosition | null>;
+  onReopenStaleRequirement?: (requirementId: string) => Promise<void>;
+  onUpdatePositionAccessories?: (positionId: string, accessories: Accessory[]) => Promise<void>;
+  onChangeVerificationPolicy?: (policy: VerificationPolicy) => Promise<void>;
+  onReviewPosition?: (input: {
+    positionId: string;
+    decision: 'in_review' | 'verified' | 'corrected' | 'rejected';
+    note?: string;
+    correctedModel?: string;
+    correctedExecution?: string;
+    rejectionHint?: string;
+  }) => Promise<void>;
   onAddUnitToDraft: (
     item: Omit<RequestEquipmentItem, 'id'>,
     projectId: string,
   ) => void;
   onDiscussUnitInChat: (unit: VezaCatalogUnit, airflowM3h?: number, pressurePa?: number) => void;
+  onDiscussPositionInChat?: (pos: EquipmentPosition) => void;
 }
 
 const CATEGORIES: Array<{ id: EquipmentCategory | 'all'; label: string }> = [
@@ -53,15 +91,32 @@ const EXECUTIONS = [
 export const SelectionSection: React.FC<SelectionSectionProps> = ({
   catalog,
   projects,
+  requirements = [],
+  positions = [],
+  verificationPolicy = 'full',
+  activeRequirementId = null,
   activeProjectId,
   canWrite = true,
   initialCategory = 'all',
   initialAirflow,
   initialPressure,
+  initialTab,
   onSyncQuery,
+  onSelectRequirement,
+  onCreateManualRequirement,
+  onAcceptVariant,
+  onReopenStaleRequirement,
+  onUpdatePositionAccessories,
+  onChangeVerificationPolicy,
+  onReviewPosition,
   onAddUnitToDraft,
   onDiscussUnitInChat,
+  onDiscussPositionInChat,
 }) => {
+  const [viewMode, setViewMode] = useState<'modules' | 'catalog' | 'review'>(
+    initialTab ?? (activeRequirementId || requirements.length > 0 ? 'modules' : 'catalog'),
+  );
+  const [localSelectedReqId, setLocalSelectedReqId] = useState<string | null>(activeRequirementId);
   const [category, setCategory] = useState<EquipmentCategory | 'all'>(initialCategory);
   const [airflowStr, setAirflowStr] = useState<string>(
     initialAirflow !== undefined ? String(initialAirflow) : '6500',
@@ -75,6 +130,17 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
     activeProjectId || projects[0]?.id || '',
   );
   const [addedUnitId, setAddedUnitId] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (activeRequirementId) {
+      setLocalSelectedReqId(activeRequirementId);
+      setViewMode('modules');
+    }
+  }, [activeRequirementId]);
+
+  React.useEffect(() => {
+    if (initialTab) setViewMode(initialTab);
+  }, [initialTab]);
 
   React.useEffect(() => {
     if (activeProjectId) setProjectId(activeProjectId);
@@ -177,10 +243,136 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const currentProject = useMemo(
+    () => projects.find((p) => p.id === (activeProjectId || projectId)) ?? projects[0] ?? null,
+    [projects, activeProjectId, projectId],
+  );
+
+  const projectReqCount = useMemo(
+    () =>
+      currentProject
+        ? requirements.filter((r) => r.projectId === currentProject.id).length
+        : requirements.length,
+    [requirements, currentProject],
+  );
+  const projectPosCount = useMemo(
+    () =>
+      currentProject
+        ? positions.filter((p) => p.projectId === currentProject.id).length
+        : positions.length,
+    [positions, currentProject],
+  );
+
+  const reviewQueueCount = useMemo(
+    () => sortEngineerReviewQueue(positions).length,
+    [positions],
+  );
+
   return (
     <div className="space-y-5">
-      {/* Category Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-1 p-1 bg-[var(--side)] border border-[var(--line)] rounded-lg">
+      {/* Top mode switch: Step 1.6 Modules vs Step 1.7 Verification Queue vs Quick Catalog */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="tablist"
+          aria-label="Режим подбора оборудования"
+          className="inline-flex flex-wrap items-center gap-1 p-1 bg-[var(--side)] border border-[var(--line)] rounded-lg"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'modules'}
+            data-testid="selection-tab-modules"
+            onClick={() => setViewMode('modules')}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              viewMode === 'modules'
+                ? 'bg-[var(--surface)] text-[var(--text)] font-semibold shadow-xs'
+                : 'text-[var(--text-2)] hover:text-[var(--text)]'
+            }`}
+          >
+            Требования и модули ВЕЗА ({projectReqCount} / {projectPosCount})
+          </button>
+          {onReviewPosition && onChangeVerificationPolicy && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'review'}
+              data-testid="selection-tab-review"
+              onClick={() => setViewMode('review')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                viewMode === 'review'
+                  ? 'bg-[var(--surface)] text-[var(--text)] font-semibold shadow-xs'
+                  : 'text-[var(--text-2)] hover:text-[var(--text)]'
+              }`}
+            >
+              <span>Проверка подборов ВЕЗА</span>
+              {reviewQueueCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded bg-[var(--amber-soft)] text-[var(--amber-text)] text-[10px] font-mono-tech font-bold">
+                  {reviewQueueCount}
+                </span>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'catalog'}
+            data-testid="selection-tab-catalog"
+            onClick={() => setViewMode('catalog')}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              viewMode === 'catalog'
+                ? 'bg-[var(--surface)] text-[var(--text)] font-semibold shadow-xs'
+                : 'text-[var(--text-2)] hover:text-[var(--text)]'
+            }`}
+          >
+            Свободный подбор по каталогу
+          </button>
+        </div>
+      </div>
+
+      {viewMode === 'review' && onReviewPosition && onChangeVerificationPolicy ? (
+        <EngineerReviewQueue
+          positions={positions}
+          projects={projects}
+          policy={verificationPolicy}
+          onChangePolicy={onChangeVerificationPolicy}
+          onReviewPosition={onReviewPosition}
+        />
+      ) : viewMode === 'modules' && onAcceptVariant && onCreateManualRequirement && onReopenStaleRequirement && onUpdatePositionAccessories ? (
+        <SelectionModuleWorkspace
+          project={currentProject}
+          catalog={catalog}
+          requirements={requirements}
+          positions={positions}
+          activeRequirementId={localSelectedReqId}
+          canWrite={canWrite}
+          onSelectRequirement={(id) => {
+            setLocalSelectedReqId(id);
+            onSelectRequirement?.(id);
+          }}
+          onCreateManualRequirement={onCreateManualRequirement}
+          onAcceptVariant={onAcceptVariant}
+          onReopenStaleRequirement={onReopenStaleRequirement}
+          onUpdatePositionAccessories={onUpdatePositionAccessories}
+          onAddPositionToDraft={onAddUnitToDraft}
+          onDiscussPositionInChat={(pos) => {
+            if (onDiscussPositionInChat) {
+              onDiscussPositionInChat(pos);
+            } else {
+              const fallbackUnit = catalog.find((u) => u.model === pos.model) ?? catalog[0];
+              if (fallbackUnit) {
+                onDiscussUnitInChat(
+                  fallbackUnit,
+                  pos.operatingPoint?.airflowM3h,
+                  pos.operatingPoint?.pressurePa,
+                );
+              }
+            }
+          }}
+        />
+      ) : (
+        <>
+          {/* Category Filter Tabs */}
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-[var(--side)] border border-[var(--line)] rounded-lg">
         {CATEGORIES.map((cat) => (
           <button
             key={cat.id}
@@ -510,6 +702,8 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
           ))}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

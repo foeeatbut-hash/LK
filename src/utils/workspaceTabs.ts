@@ -21,6 +21,7 @@ const PROJECT_SCOPED_SECTIONS = new Set<WorkspaceSection>([
   'project_settings',
   'calculations',
   'selection',
+  'equipment',
   'requests',
   'communication',
 ]);
@@ -214,6 +215,7 @@ export function searchWorkspace(
     { section: 'projects', title: 'Проекты', subtitle: 'Список объектов, стадии, параметры', keys: 'проекты объекты стадии' },
     { section: 'calculations', title: 'Расчёты ОВиК', subtitle: 'Воздухообмен, аэродинамика, нагрев', keys: 'расчёты овик воздуховод калорифер аэродинамика' },
     { section: 'selection', title: 'Подбор оборудования', subtitle: 'ВЕРОСА, ВРАН, клапаны, завесы', keys: 'подбор каталог вероса вран' },
+    { section: 'equipment', title: 'Оборудование, ХОВС и Спецификация', subtitle: 'Позиции проекта, ГОСТ 21.602, ГОСТ 21.110, Excel/PDF', keys: 'оборудование позиции ховс спецификация гост excel pdf' },
     { section: 'requests', title: 'Заявки и черновики', subtitle: 'Предварительные и точные заявки на подбор', keys: 'заявки черновики ткп' },
     { section: 'communication', title: 'Сообщения ВЕЗА', subtitle: 'Переписка с инженером и менеджером', keys: 'сообщения чат переписка инженер' },
   ];

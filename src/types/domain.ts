@@ -257,10 +257,18 @@ export interface Requirement {
   projectId: string;
   systemTag: string;
   category: string;
+  title?: string;
+  revision?: number;
   params: CalcField[];
   limits: string[];
   state: 'waiting' | 'selected' | 'stale';
   positionId?: string;
+  sourceCalcId?: string;
+  sourceCalcTitle?: string;
+  sourceCalcRevision?: number;
+  staleReason?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export type PositionState =
@@ -271,13 +279,44 @@ export type PositionState =
   | 'manual'
   | 'stale';
 
+export type VerificationPolicy = 'full' | 'risk';
+
 export type VerificationStatus =
   | 'auto_ok'
   | 'auto_warn'
   | 'queued'
+  | 'in_review'
   | 'verified'
   | 'corrected'
   | 'rejected';
+
+export interface VerificationCheckItem {
+  id: string;
+  label: string;
+  passed: boolean;
+  severity: 'ok' | 'warn' | 'error';
+  detail: string;
+}
+
+export interface PositionVerificationRecord {
+  status: VerificationStatus;
+  autoStatus: 'auto_ok' | 'auto_warn';
+  policy: VerificationPolicy;
+  checks: VerificationCheckItem[];
+  riskReasons: string[];
+  queuedAt?: string;
+  dueAt?: string;
+  takenBy?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  decisionNote?: string;
+  correctionDiff?: {
+    fromModel?: string;
+    toModel?: string;
+    changes: string[];
+  };
+  rejectionHint?: string;
+}
 
 export interface Accessory {
   id: string;
@@ -292,25 +331,63 @@ export interface Accessory {
   checkAfterModelChange?: boolean;
 }
 
+export interface SelectionOperatingPoint {
+  airflowM3h: number;
+  pressurePa?: number;
+  heatKw?: number;
+  coolKw?: number;
+  loadPercent?: number | null;
+  motorPowerKw?: string;
+  noiseDbA?: number;
+  dimensionsMm?: string;
+}
+
+export interface SelectionVariantSummary {
+  unitId: string;
+  model: string;
+  series: string;
+  category: string;
+  execution: string;
+  recommended: boolean;
+  matchScore: number;
+  reason: string;
+  operatingPoint: SelectionOperatingPoint;
+}
+
 export interface EquipmentPosition {
   id: string;
   projectId: string;
   systemTag: string;
   kind: string;
   model?: string;
+  series?: string;
   execution?: string;
   params: CalcField[];
   qty: number;
   unit: string;
+  massKg?: number;
   supplier: 'ВЕЗА' | string;
   state: PositionState;
   verification?: VerificationStatus;
+  verificationRecord?: PositionVerificationRecord;
   requirementId?: string;
+  requirementRevision?: number;
+  sourceCalcId?: string;
+  sourceCalcRevision?: number;
   selectionId?: string;
+  moduleId?: string;
+  moduleName?: string;
+  moduleVersion?: string;
+  catalogVersion?: string;
+  operatingPoint?: SelectionOperatingPoint;
+  variants?: SelectionVariantSummary[];
+  staleReason?: string;
+  updatedAt?: string;
   requestId?: string;
   accessories: Accessory[];
   docs: {
     kind: 'pdf' | 'dwg' | 'rfa' | 'ifc' | 'vezbim' | 'passport';
+    label?: string;
     url: string;
   }[];
   specPos?: string;

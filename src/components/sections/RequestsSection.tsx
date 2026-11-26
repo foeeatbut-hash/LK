@@ -19,12 +19,17 @@ import {
   formatCategoryShort,
 } from '../../utils/hvacCalculations';
 import { formatDateTimeRu, formatRelativeTimeRu } from '../../utils/timeFormat';
+import {
+  REQUEST_FIELD_STATE_META,
+  computeRequestRevisionDiff,
+} from '../../utils/equipmentDocuments';
 import type {
   EquipmentCategory,
   ExecutionType,
   HeaterType,
   HvacProject,
   RequestEquipmentItem,
+  RequestFieldState,
   RequestStatus,
   SelectionRequest,
 } from '../../types/hvac';
@@ -40,6 +45,11 @@ interface RequestsSectionProps {
   onSelectRequest: (id: string | null) => void;
   onCreateDraft: (projectId?: string) => void;
   onUpdateRequest: (updated: SelectionRequest) => void;
+  onSplitPartialRequest?: (params: {
+    sourceRequestId: string;
+    selectedItemIds: string[];
+    targetStatus: 'preliminary' | 'exact_review';
+  }) => Promise<void>;
   onDeleteRequest: (id: string) => void;
   onDiscussRequestInChat: (req: SelectionRequest) => void;
 }
@@ -107,6 +117,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
   onSelectRequest,
   onCreateDraft,
   onUpdateRequest,
+  onSplitPartialRequest,
   onDeleteRequest,
   onDiscussRequestInChat,
 }) => {
@@ -114,6 +125,8 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [validationError, setValidationError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
+  const [baselineItemsByReq, setBaselineItemsByReq] = useState<Record<string, RequestEquipmentItem[]>>({});
 
   const activeRequest = useMemo(
     () => requests.find((r) => r.id === activeRequestId) ?? null,
@@ -231,23 +244,29 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
 
     const handleSubmitPreliminary = () => {
       if (!canWrite) return;
-      if (!completeness.canSubmitPreliminary) {
+      if (!completeness.canSaveDraft) {
         setValidationError(
-          'Для предварительного подбора укажите название заявки и расход воздуха L (м³/ч) для каждой позиции.',
+          'Укажите название заявки (минимум 3 символа) и добавьте хотя бы одну позицию.',
         );
         return;
       }
+      const nowIso = new Date().toISOString();
+      const dueAt = new Date(Date.now() + 4 * 3600 * 1000).toISOString();
+      setBaselineItemsByReq((prev) => ({ ...prev, [activeRequest.id]: activeRequest.items }));
       onUpdateRequest({
         ...activeRequest,
         status: 'preliminary',
+        completenessLevel: 'preliminary',
         allowPartialData: true,
-        updatedAt: new Date().toISOString(),
+        turn: 'veza',
+        dueAt,
+        updatedAt: nowIso,
         vezaEngineerComment:
           activeRequest.vezaEngineerComment ??
-          'Заявка принята в предварительный подбор по расходу воздуха. Габаритная схема и ориентировочная мощность будут готовы в течение 15–30 минут. Дополните напор ΔP в любое время.',
+          'Заявка принята с неполными данными. Поля со статусами «Определит инженер» и «Будет позже» взяты в проработку ВЕЗА.',
       });
       showNotice(
-        'Отправлено в ВЕЗА на предварительный подбор по неполным данным (без напора).',
+        'Отправлено в ВЕЗА с текущими данными (предварительный уровень). Ход передан инженеру ВЕЗА.',
       );
     };
 
@@ -255,19 +274,87 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
       if (!canWrite) return;
       if (!completeness.canSubmitExact) {
         setValidationError(
-          `Для точного подбора не хватает параметров: ${completeness.missingSummary.join(', ')}. Заполните их или отправьте заявку на предварительный подбор.`,
+          `Для окончательного подбора не хватает параметров: ${completeness.missingSummary.join(', ')}. Заполните их или отправьте заявку на предварительный подбор с любыми данными.`,
         );
         return;
       }
+      const nowIso = new Date().toISOString();
+      const dueAt = new Date(Date.now() + 4 * 3600 * 1000).toISOString();
+      setBaselineItemsByReq((prev) => ({ ...prev, [activeRequest.id]: activeRequest.items }));
       onUpdateRequest({
         ...activeRequest,
         status: 'exact_review',
+        completenessLevel: 'final',
         allowPartialData: false,
-        updatedAt: new Date().toISOString(),
+        turn: 'veza',
+        dueAt,
+        updatedAt: nowIso,
         vezaEngineerComment:
-          'Полный комплект исходных данных (включая напор ΔP и теплотехнические параметры) передан инженеру подбора для выпуска ТКП и BIM-моделей.',
+          'Полный комплект исходных данных передан инженеру подбора для окончательного подбора, выпуска ТКП и BIM-моделей.',
       });
-      showNotice('Заявка с полными данными отправлена на точный подбор и выпуск ТКП.');
+      showNotice('Заявка с полными данными отправлена на окончательный подбор и выпуск ТКП.');
+    };
+
+    const handleSubmitSupplementRevision = () => {
+      if (!canWrite) return;
+      const prevItems = baselineItemsByReq[activeRequest.id] ?? [];
+      const diff =
+        prevItems.length > 0
+          ? computeRequestRevisionDiff(prevItems, activeRequest.items)
+          : ['Уточнены исходные данные по позициям заявки'];
+      const nextRev = (activeRequest.revision ?? 1) + 1;
+      const nowIso = new Date().toISOString();
+      const snapshot = {
+        revision: nextRev,
+        savedAt: nowIso,
+        savedBy: 'Проектировщик',
+        summary: `Дополнение ред. ${nextRev} (${diff.length} изм.)`,
+        changes: diff.length > 0 ? diff : ['Обновлены примечания к заявке'],
+      };
+      setBaselineItemsByReq((prev) => ({ ...prev, [activeRequest.id]: activeRequest.items }));
+      onUpdateRequest({
+        ...activeRequest,
+        revision: nextRev,
+        revisions: [snapshot, ...(activeRequest.revisions ?? [])],
+        turn: 'veza',
+        dueAt: new Date(Date.now() + 4 * 3600 * 1000).toISOString(),
+        updatedAt: nowIso,
+      });
+      showNotice(`Отправлена редакция ${nextRev} с разницей изменений (${snapshot.changes.length}).`);
+    };
+
+    const handlePartialSubmit = async () => {
+      if (!canWrite || !onSplitPartialRequest) return;
+      const validIds = selectedItemIds.filter((id) => activeRequest.items.some((i) => i.id === id));
+      if (validIds.length === 0) {
+        setValidationError('Отметьте галочками позиции, которые нужно отправить сейчас.');
+        return;
+      }
+      await onSplitPartialRequest({
+        sourceRequestId: activeRequest.id,
+        selectedItemIds: validIds,
+        targetStatus: 'preliminary',
+      });
+      setSelectedItemIds([]);
+      showNotice(`Отправлено позиций: ${validIds.length}. Остальные остались в черновике.`);
+    };
+
+    const toggleItemSelect = (id: string) => {
+      setSelectedItemIds((prev) =>
+        prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+      );
+    };
+
+    const updateItemFieldState = (
+      itemId: string,
+      field: 'airflowM3h' | 'pressurePa' | 'temps' | 'heaterType' | 'execution',
+      nextState: RequestFieldState,
+    ) => {
+      const target = activeRequest.items.find((i) => i.id === itemId);
+      if (!target) return;
+      updateItem(itemId, {
+        fieldStates: { ...(target.fieldStates ?? {}), [field]: nextState },
+      });
     };
 
     return (
@@ -286,8 +373,10 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
             <span>К списку заявок ({requests.length})</span>
           </button>
 
-          <div className="flex items-center gap-2.5 text-xs">
-            <span className="font-mono-tech text-[var(--text-3)]">{activeRequest.code}</span>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-mono-tech text-[var(--text-3)]">
+              {activeRequest.code} · ред. {activeRequest.revision ?? 1}
+            </span>
             <span aria-hidden="true" className="text-[var(--line-2)]">
               ·
             </span>
@@ -295,6 +384,19 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
               <span className={`w-1.5 h-1.5 rounded-full ${statusInfo.dotClass}`} aria-hidden="true" />
               {statusInfo.label}
             </span>
+            {activeRequest.turn && activeRequest.turn !== 'none' && (
+              <span
+                data-testid="request-turn-badge"
+                className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                  activeRequest.turn === 'veza'
+                    ? 'bg-[var(--sky-soft)] text-[var(--sky-text)]'
+                    : 'bg-[var(--amber-soft)] text-[var(--amber-text)]'
+                }`}
+              >
+                {activeRequest.turn === 'veza' ? 'Ход ВЕЗА' : 'Ход проектировщика'}
+                {activeRequest.dueAt ? ` · до ${formatDateTimeRu(activeRequest.dueAt)}` : ''}
+              </span>
+            )}
             {!canWrite && (
               <span className="inline-flex items-center gap-1 text-[var(--text-3)] ml-1">
                 <Lock className="w-3 h-3" aria-hidden="true" />
@@ -460,6 +562,15 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--line)]">
                       <div className="flex items-center gap-2 text-xs">
+                        {activeRequest.status === 'draft' && activeRequest.items.length > 1 && canWrite && (
+                          <input
+                            type="checkbox"
+                            aria-label={`Выбрать систему ${item.systemTag} для частичной отправки`}
+                            checked={selectedItemIds.includes(item.id)}
+                            onChange={() => toggleItemSelect(item.id)}
+                            className="accent-[var(--accent)] cursor-pointer"
+                          />
+                        )}
                         <span className="font-bold text-[var(--text)] text-sm">
                           Система {item.systemTag || '—'}
                         </span>
@@ -582,15 +693,39 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                       </div>
 
                       <div>
-                        <label
-                          htmlFor={`pressure-${item.id}`}
-                          className="block text-[11px] font-medium text-[var(--text-3)] mb-1 whitespace-nowrap"
-                        >
-                          Напор ΔP, Па{' '}
-                          {missingPressure && (
-                            <span className="text-[var(--amber-text)]">(опц.)</span>
-                          )}
-                        </label>
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <label
+                            htmlFor={`pressure-${item.id}`}
+                            className="text-[11px] font-medium text-[var(--text-3)] whitespace-nowrap"
+                          >
+                            Напор ΔP, Па
+                          </label>
+                          <select
+                            aria-label={`Состояние напора для ${item.systemTag}`}
+                            data-testid={`field-state-pressure-${item.systemTag}`}
+                            disabled={!canWrite}
+                            value={
+                              item.fieldStates?.pressurePa ??
+                              (missingPressure ? 'later' : 'specified')
+                            }
+                            onChange={(e) =>
+                              updateItemFieldState(
+                                item.id,
+                                'pressurePa',
+                                e.target.value as RequestFieldState,
+                              )
+                            }
+                            className="h-5 px-1 text-[10px] rounded border border-[var(--line)] bg-[var(--side)] text-[var(--text-2)]"
+                          >
+                            {(Object.keys(REQUEST_FIELD_STATE_META) as RequestFieldState[]).map(
+                              (stKey) => (
+                                <option key={stKey} value={stKey}>
+                                  {REQUEST_FIELD_STATE_META[stKey].shortLabel}
+                                </option>
+                              ),
+                            )}
+                          </select>
+                        </div>
                         <input
                           id={`pressure-${item.id}`}
                           type="number"
@@ -598,14 +733,23 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                           step={20}
                           disabled={!canWrite}
                           value={item.pressurePa ?? ''}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const val = e.target.value ? Number(e.target.value) : undefined;
                             updateItem(item.id, {
-                              pressurePa: e.target.value
-                                ? Number(e.target.value)
-                                : undefined,
-                            })
+                              pressurePa: val,
+                              fieldStates: {
+                                ...(item.fieldStates ?? {}),
+                                pressurePa: val ? 'specified' : item.fieldStates?.pressurePa ?? 'later',
+                              },
+                            });
+                          }}
+                          placeholder={
+                            item.fieldStates?.pressurePa === 'engineer'
+                              ? 'Определит инженер ВЕЗА'
+                              : item.fieldStates?.pressurePa === 'not_needed'
+                                ? 'Не нужно'
+                                : 'Будет позже'
                           }
-                          placeholder="Уточняется"
                           className={`${FIELD_SM} font-mono-tech ${
                             missingPressure ? 'bg-[var(--amber-soft)] border-[var(--amber)]' : ''
                           }`}
@@ -785,40 +929,99 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
           />
         </div>
 
+        {/* Revisions History with Diff (Step 1.8) */}
+        {activeRequest.revisions && activeRequest.revisions.length > 0 && (
+          <div
+            data-testid="request-revisions-diff"
+            className="p-3.5 rounded-xl bg-[var(--side)] border border-[var(--line)] space-y-2 text-xs"
+          >
+            <div className="font-semibold text-[var(--text)]">
+              История редакций и дополнений ({activeRequest.revisions.length})
+            </div>
+            <div className="space-y-2">
+              {activeRequest.revisions.slice(0, 3).map((rev) => (
+                <div key={rev.revision} className="p-2.5 rounded-lg bg-[var(--surface)] border border-[var(--line)]">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-mono-tech font-semibold text-[var(--text)]">
+                      ред. {rev.revision} · {rev.summary}
+                    </span>
+                    <span className="text-[var(--text-3)]">{formatDateTimeRu(rev.savedAt)}</span>
+                  </div>
+                  <ul className="mt-1 list-disc pl-4 text-[11px] text-[var(--text-2)] space-y-0.5">
+                    {rev.changes.map((c, idx) => (
+                      <li key={idx}>{c}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Submission Action Bar */}
         <div className="pt-4 border-t border-[var(--line)] flex flex-wrap items-center justify-between gap-2.5">
           {canWrite ? (
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleSubmitPreliminary}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[var(--accent-on)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>На предварительный подбор</span>
-              </button>
+              {activeRequest.status === 'draft' ? (
+                <>
+                  <button
+                    type="button"
+                    data-testid="req-submit-prelim-btn"
+                    onClick={handleSubmitPreliminary}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[var(--accent-on)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Отправить с любыми данными (предв.)</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={handleSubmitExact}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
-                  completeness.canSubmitExact
-                    ? 'bg-[var(--green)] hover:opacity-90 text-[var(--accent-on)] border-[var(--green)]'
-                    : 'bg-[var(--surface)] hover:bg-[var(--hover)] text-[var(--text)] border-[var(--line-2)]'
-                }`}
-              >
-                <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>На точный подбор</span>
-              </button>
+                  {onSplitPartialRequest &&
+                    activeRequest.items.length > 1 &&
+                    selectedItemIds.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="req-submit-partial-btn"
+                        onClick={() => void handlePartialSubmit()}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[var(--sky-text)] bg-[var(--sky-soft)] border border-[var(--sky)]/35 rounded-lg whitespace-nowrap cursor-pointer"
+                      >
+                        <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Отправить выбранные ({selectedItemIds.length})</span>
+                      </button>
+                    )}
 
-              <button
-                type="button"
-                onClick={handleSaveAsDraft}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[var(--text)] bg-[var(--side)] hover:bg-[var(--hover)] border border-[var(--line)] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <FilePenLine className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Сохранить черновик</span>
-              </button>
+                  <button
+                    type="button"
+                    data-testid="req-submit-exact-btn"
+                    onClick={handleSubmitExact}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                      completeness.canSubmitExact
+                        ? 'bg-[var(--green)] hover:opacity-90 text-[var(--accent-on)] border-[var(--green)]'
+                        : 'bg-[var(--surface)] hover:bg-[var(--hover)] text-[var(--text)] border-[var(--line-2)]'
+                    }`}
+                  >
+                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Окончательный подбор / КП</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleSaveAsDraft}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[var(--text)] bg-[var(--side)] hover:bg-[var(--hover)] border border-[var(--line)] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <FilePenLine className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Сохранить черновик</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="req-supplement-revision-btn"
+                  onClick={handleSubmitSupplementRevision}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[var(--accent-on)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Дополнить редакцией (ред. {(activeRequest.revision ?? 1) + 1})</span>
+                </button>
+              )}
             </div>
           ) : (
             <span className="text-xs text-[var(--text-3)]">

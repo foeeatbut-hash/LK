@@ -1,17 +1,23 @@
 import type {
+  Accessory,
   AuditEvent,
+  CalcField,
   ChatAttachment,
   ChatMessage,
   ChatThread,
+  EquipmentCategory,
+  EquipmentPosition,
   HvacProject,
   HvacSystem,
   InviteRecord,
   Organization,
+  Requirement,
   Room,
   SavedCalculation,
   SelectionRequest,
   UserProfile,
   UserSession,
+  VerificationPolicy,
   VezaCatalogUnit,
 } from '../types/hvac';
 import { evaluateItemCompleteness } from '../utils/hvacCalculations';
@@ -32,6 +38,16 @@ import {
   detachFieldSourcesForCalc,
   hasEstimatedFields,
 } from '../utils/calcCore';
+import {
+  buildPositionFromSelection,
+  normalizeRequirementCategory,
+  runVezaSelectionModule,
+} from '../utils/vezaSelectionModule';
+import {
+  evaluateKpReadiness,
+  evaluatePositionValidation,
+} from '../utils/selectionValidation';
+import { buildUnifiedProjectPositions } from '../utils/equipmentDocuments';
 import { ApiError, runMockRequest } from './client';
 import { eventLog } from './events';
 import { getDb, resetMockDb } from './mockDb';
@@ -198,11 +214,14 @@ export interface CabinetBootstrapData {
   organizations: Organization[];
   invites: InviteRecord[];
   sessions: UserSession[];
+  verificationPolicy: VerificationPolicy;
   projects: HvacProject[];
   rooms: Room[];
   systems: HvacSystem[];
   catalog: VezaCatalogUnit[];
   calculations: SavedCalculation[];
+  requirements: Requirement[];
+  positions: EquipmentPosition[];
   requests: SelectionRequest[];
   threads: ChatThread[];
   events: AuditEvent[];
@@ -291,6 +310,8 @@ export async function fetchCabinetBootstrap(actor?: UserProfile): Promise<Cabine
     const rooms = db.rooms.filter((r) => projectIds.has(r.projectId));
     const systems = db.systems.filter((s) => projectIds.has(s.projectId));
     const calculations = db.calculations.filter((c) => projectIds.has(c.projectId));
+    const requirements = db.requirements.filter((r) => projectIds.has(r.projectId));
+    const positions = db.positions.filter((p) => projectIds.has(p.projectId));
     const requests = db.requests.filter((r) => projectIds.has(r.projectId));
     const threads = db.threads
       .filter((t) => projectIds.has(t.projectId))
@@ -333,11 +354,14 @@ export async function fetchCabinetBootstrap(actor?: UserProfile): Promise<Cabine
       organizations,
       invites,
       sessions,
+      verificationPolicy: db.verificationPolicy,
       projects,
       rooms,
       systems,
       catalog: db.catalog,
       calculations,
+      requirements,
+      positions,
       requests,
       threads,
       events,
@@ -789,6 +813,8 @@ export async function deleteProject(
     db.rooms = db.rooms.filter((r) => r.projectId !== projectId);
     db.systems = db.systems.filter((s) => s.projectId !== projectId);
     db.calculations = db.calculations.filter((c) => c.projectId !== projectId);
+    db.requirements = db.requirements.filter((r) => r.projectId !== projectId);
+    db.positions = db.positions.filter((p) => p.projectId !== projectId);
     db.requests = db.requests.filter((r) => r.projectId !== projectId);
     db.threads = db.threads.filter((t) => t.projectId !== projectId);
 
@@ -873,6 +899,30 @@ export async function saveCalculation(
           }
         }
 
+        // Propagate staleness to linked Requirements and EquipmentPositions (§2.8)
+        for (const req of db.requirements) {
+          const sameCalc = req.sourceCalcId === updated.id;
+          const sameDraftSystem =
+            !req.sourceCalcId &&
+            req.projectId === updated.projectId &&
+            updated.systemTag &&
+            req.systemTag.toLowerCase() === updated.systemTag.toLowerCase();
+          if (sameCalc || sameDraftSystem) {
+            req.sourceCalcId = updated.id;
+            req.state = 'stale';
+            req.staleReason = `Обновлён расчёт «${updated.title}» (ред. ${nextRev}: ${updated.summary})`;
+            req.updatedAt = nowIso;
+            for (const pos of db.positions) {
+              if (pos.requirementId === req.id) {
+                pos.sourceCalcId = updated.id;
+                pos.state = 'stale';
+                pos.staleReason = `Изменился расчёт «${updated.title}» (ред. ${nextRev}) — требуется переподбор`;
+                pos.updatedAt = nowIso;
+              }
+            }
+          }
+        }
+
         eventLog.record({
           actor: user,
           projectId: updated.projectId,
@@ -912,6 +962,40 @@ export async function saveCalculation(
       revisions: input.revisions ?? [],
     };
     db.calculations.unshift(created);
+
+    // If a requirement already existed from an unsaved draft of this system, link and flag stale when values differ
+    if (created.systemTag) {
+      for (const req of db.requirements) {
+        if (
+          !req.sourceCalcId &&
+          req.projectId === created.projectId &&
+          req.systemTag.toLowerCase() === created.systemTag.toLowerCase()
+        ) {
+          req.sourceCalcId = created.id;
+          const reqAirflow = req.params.find((p) => p.key === 'airflowM3h')?.value;
+          const reqPressure = req.params.find((p) => p.key === 'pressurePa')?.value;
+          const changed =
+            (typeof reqAirflow === 'number' &&
+              Math.abs(reqAirflow - created.airflowM3h) > 1) ||
+            (typeof reqPressure === 'number' &&
+              typeof created.estimatedPressurePa === 'number' &&
+              Math.abs(reqPressure - created.estimatedPressurePa) > 1);
+          if (changed) {
+            req.state = 'stale';
+            req.staleReason = `Сохранён расчёт «${created.title}» (ред. ${created.revision}: ${created.summary})`;
+            req.updatedAt = nowIso;
+            for (const pos of db.positions) {
+              if (pos.requirementId === req.id) {
+                pos.sourceCalcId = created.id;
+                pos.state = 'stale';
+                pos.staleReason = `Изменился расчёт «${created.title}» (ред. ${created.revision}) — требуется переподбор`;
+                pos.updatedAt = nowIso;
+              }
+            }
+          }
+        }
+      }
+    }
 
     eventLog.record({
       actor: user,
@@ -1037,6 +1121,46 @@ export async function applyCalculationToSystem(
         c.state = 'stale';
         c.staleReason = `Обновлена система ${sys.tag} из «${sourceLabel}»`;
         staleCalculationIds.push(c.id);
+      }
+    }
+
+    // §2.8: If system has a full operating point and no requirement/position yet, create a waiting Requirement automatically
+    if (sys.airflowM3h?.value && sys.pressurePa?.value) {
+      const hasReq = db.requirements.some(
+        (r) =>
+          r.projectId === params.projectId &&
+          r.systemTag.toLowerCase() === sys!.tag.toLowerCase(),
+      );
+      if (!hasReq) {
+        const nowIso = new Date().toISOString();
+        const inferredCat: EquipmentCategory =
+          sys.kind === 'exhaust' || sys.kind === 'smoke' ? 'fan' : 'ahu';
+        const autoParams: CalcField[] = [
+          { key: 'airflowM3h', value: sys.airflowM3h.value, unit: 'м³/ч', source },
+          { key: 'pressurePa', value: sys.pressurePa.value, unit: 'Па', source },
+        ];
+        if (sys.heatKw?.value) {
+          autoParams.push({ key: 'heatKw', value: sys.heatKw.value, unit: 'кВт', source });
+        }
+        if (sys.coolKw?.value) {
+          autoParams.push({ key: 'coolKw', value: sys.coolKw.value, unit: 'кВт', source });
+        }
+        db.requirements.unshift({
+          id: `req-equip-${Date.now()}`,
+          projectId: params.projectId,
+          systemTag: sys.tag,
+          category: inferredCat,
+          title: `${inferredCat === 'fan' ? 'Вентилятор' : 'Установка'} ${sys.tag}`,
+          revision: 1,
+          params: autoParams,
+          limits: [],
+          state: 'waiting',
+          sourceCalcId: params.calcId,
+          sourceCalcTitle: params.programTitle,
+          sourceCalcRevision: params.revision,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
       }
     }
 
@@ -1474,3 +1598,867 @@ export async function listVisibleEvents(
     });
   });
 }
+
+// ---------- Step 1.6: Requirements & VEZA Selection Modules ----------
+
+export interface CreateRequirementInput {
+  projectId: string;
+  systemTag: string;
+  category?: EquipmentCategory | string;
+  title?: string;
+  airflowM3h: number;
+  pressurePa?: number;
+  heatKw?: number;
+  coolKw?: number;
+  execution?: string;
+  limits?: string[];
+  sourceCalcId?: string;
+  sourceCalcTitle?: string;
+  sourceCalcRevision?: number;
+  preliminary?: boolean;
+}
+
+export async function createRequirementFromCalc(
+  input: CreateRequirementInput,
+  actor?: UserProfile,
+): Promise<Requirement> {
+  return runMockRequest('создание требования к оборудованию', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const proj = findProject(input.projectId);
+    if (!proj) {
+      throw new ApiError('NOT_FOUND', 'Проект не найден.');
+    }
+    if (!can(user, 'calc:write', proj)) {
+      throw new ApiError('FORBIDDEN', 'Нет прав на создание требований в этом проекте.');
+    }
+    if (!Number.isFinite(input.airflowM3h) || input.airflowM3h <= 0) {
+      throw new ApiError('VALIDATION', 'Для требования к оборудованию нужен положительный расход воздуха L.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const tag = input.systemTag.trim() || 'П1';
+    const category = input.category
+      ? normalizeRequirementCategory(String(input.category))
+      : tag.toLowerCase().startsWith('в') || tag.toLowerCase().startsWith('ду')
+        ? 'fan'
+        : 'ahu';
+
+    const sourceLabel = input.sourceCalcTitle
+      ? `${input.sourceCalcTitle} · ред. ${input.sourceCalcRevision ?? 1}${input.preliminary ? ' (предв.)' : ''}`
+      : 'введено вручную';
+    const baseSource = input.sourceCalcId
+      ? {
+          kind: 'calc' as const,
+          refId: input.sourceCalcId,
+          revision: input.sourceCalcRevision ?? 1,
+          label: sourceLabel,
+        }
+      : { kind: 'manual' as const, label: sourceLabel };
+
+    const params: CalcField[] = [
+      { key: 'airflowM3h', value: Math.round(input.airflowM3h), unit: 'м³/ч', source: baseSource },
+    ];
+    if (typeof input.pressurePa === 'number' && input.pressurePa > 0) {
+      params.push({
+        key: 'pressurePa',
+        value: Math.round(input.pressurePa),
+        unit: 'Па',
+        source: baseSource,
+      });
+    }
+    if (typeof input.heatKw === 'number' && input.heatKw > 0) {
+      params.push({
+        key: 'heatKw',
+        value: Number(input.heatKw.toFixed(1)),
+        unit: 'кВт',
+        source: baseSource,
+      });
+    }
+    if (typeof input.coolKw === 'number' && input.coolKw > 0) {
+      params.push({
+        key: 'coolKw',
+        value: Number(input.coolKw.toFixed(1)),
+        unit: 'кВт',
+        source: baseSource,
+      });
+    }
+    if (input.execution && input.execution !== 'Все') {
+      params.push({
+        key: 'execution',
+        value: input.execution,
+        source: { kind: 'manual', label: 'ограничение' },
+      });
+    }
+
+    const limits = [...(input.limits ?? [])];
+    const noiseRule = proj.settings?.rules.find((r) => r.key === 'noise_limit');
+    if (noiseRule && !limits.some((l) => l.toLowerCase().includes('шум'))) {
+      limits.push(`Предел шума в помещении ≤ ${noiseRule.value} дБА`);
+      params.push({
+        key: 'noiseLimitDbA',
+        value: noiseRule.value,
+        unit: 'дБА',
+        source: { kind: 'project', refId: `${proj.id}:rule.noise_limit`, label: 'правило проекта' },
+      });
+    }
+
+    // Reuse existing requirement for same project + systemTag + category (bumping revision)
+    const existingIdx = db.requirements.findIndex(
+      (r) =>
+        r.projectId === input.projectId &&
+        r.systemTag.toLowerCase() === tag.toLowerCase() &&
+        normalizeRequirementCategory(r.category) === category,
+    );
+
+    let saved: Requirement;
+    if (existingIdx !== -1) {
+      const prev = db.requirements[existingIdx];
+      const nextRev = (prev.revision ?? 1) + 1;
+      saved = {
+        ...prev,
+        title:
+          input.title?.trim() ||
+          prev.title ||
+          `${category === 'fan' ? 'Вентилятор' : category === 'valve' ? 'Клапан' : 'Установка'} ${tag}`,
+        revision: nextRev,
+        params,
+        limits,
+        state: 'waiting',
+        sourceCalcId: input.sourceCalcId ?? prev.sourceCalcId,
+        sourceCalcTitle: input.sourceCalcTitle ?? prev.sourceCalcTitle,
+        sourceCalcRevision: input.sourceCalcRevision ?? prev.sourceCalcRevision,
+        staleReason: undefined,
+        updatedAt: nowIso,
+      };
+      db.requirements[existingIdx] = saved;
+
+      // If a position already existed for this requirement, mark it stale until re-accepted
+      if (saved.positionId) {
+        const pos = db.positions.find((p) => p.id === saved.positionId);
+        if (pos) {
+          pos.state = 'stale';
+          pos.staleReason = `Требование ${tag} обновлено до ред. ${nextRev} — подтвердите подбор`;
+          pos.updatedAt = nowIso;
+        }
+      }
+    } else {
+      saved = {
+        id: `req-equip-${Date.now()}`,
+        projectId: input.projectId,
+        systemTag: tag,
+        category,
+        title:
+          input.title?.trim() ||
+          `${category === 'fan' ? 'Вентилятор' : category === 'valve' ? 'Клапан' : category === 'heater' ? 'Завеса / АВО' : 'Установка'} ${tag}`,
+        revision: 1,
+        params,
+        limits,
+        state: 'waiting',
+        sourceCalcId: input.sourceCalcId,
+        sourceCalcTitle: input.sourceCalcTitle,
+        sourceCalcRevision: input.sourceCalcRevision,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      db.requirements.unshift(saved);
+    }
+
+    // Record feed link on source calculation
+    if (input.sourceCalcId) {
+      const calc = db.calculations.find((c) => c.id === input.sourceCalcId);
+      if (calc) {
+        const nextFeed = {
+          kind: 'requirement' as const,
+          refId: saved.id,
+          label: `требование ${saved.systemTag} (ред. ${saved.revision})`,
+          key: saved.systemTag,
+          revision: input.sourceCalcRevision ?? calc.revision ?? 1,
+        };
+        calc.feeds = [
+          nextFeed,
+          ...(calc.feeds ?? []).filter((f) => !(f.kind === 'requirement' && f.refId === saved.id)),
+        ];
+      }
+    }
+
+    eventLog.record({
+      actor: user,
+      projectId: saved.projectId,
+      entityKind: 'requirement',
+      entityId: saved.id,
+      action: existingIdx !== -1 ? 'requirement.updated' : 'requirement.created',
+      summary: `Требование ${saved.systemTag} (ред. ${saved.revision}): L = ${Math.round(input.airflowM3h)} м³/ч${input.pressurePa ? `, Pсв = ${Math.round(input.pressurePa)} Па` : ''}`,
+      after: {
+        systemTag: saved.systemTag,
+        category: saved.category,
+        revision: saved.revision,
+        sourceCalcId: saved.sourceCalcId,
+      },
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+
+    return clone(saved);
+  });
+}
+
+export async function acceptSelectionVariant(
+  input: {
+    requirementId: string;
+    unitId: string;
+    preferredExecution?: string;
+  },
+  actor?: UserProfile,
+): Promise<{ requirement: Requirement; position: EquipmentPosition }> {
+  return runMockRequest('принятие подбора ВЕЗА в позицию', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const reqIdx = db.requirements.findIndex((r) => r.id === input.requirementId);
+    if (reqIdx === -1) {
+      throw new ApiError('NOT_FOUND', 'Требование к оборудованию не найдено.');
+    }
+    const req = db.requirements[reqIdx];
+    const proj = findProject(req.projectId);
+    if (!can(user, 'calc:write', proj)) {
+      throw new ApiError('FORBIDDEN', 'Нет прав на принятие подбора в этот проект.');
+    }
+
+    const moduleResponse = runVezaSelectionModule(
+      { requirement: req, preferredExecution: input.preferredExecution },
+      db.catalog,
+    );
+    const chosenVariant =
+      moduleResponse.variants.find((v) => v.unitId === input.unitId) ??
+      moduleResponse.variants[0];
+    if (!chosenVariant) {
+      throw new ApiError('NOT_FOUND', 'Подходящий вариант в модуле подбора ВЕЗА не найден.');
+    }
+
+    const existingPosIdx = req.positionId
+      ? db.positions.findIndex((p) => p.id === req.positionId)
+      : db.positions.findIndex((p) => p.requirementId === req.id);
+
+    const rawPosition = buildPositionFromSelection({
+      requirement: req,
+      moduleResponse,
+      variant: chosenVariant,
+      existingPositionId: existingPosIdx !== -1 ? db.positions[existingPosIdx].id : undefined,
+    });
+
+    // Step 1.7: run automatic validation engine and apply active policy ('full' | 'risk')
+    const verificationRecord = evaluatePositionValidation(
+      rawPosition,
+      proj,
+      db.verificationPolicy,
+    );
+    const nextPosition: EquipmentPosition = {
+      ...rawPosition,
+      verification: verificationRecord.status,
+      verificationRecord,
+    };
+
+    if (existingPosIdx !== -1) {
+      db.positions[existingPosIdx] = nextPosition;
+    } else {
+      db.positions.unshift(nextPosition);
+    }
+
+    const updatedReq: Requirement = {
+      ...req,
+      state: 'selected',
+      positionId: nextPosition.id,
+      staleReason: undefined,
+      updatedAt: nextPosition.updatedAt,
+    };
+    db.requirements[reqIdx] = updatedReq;
+
+    eventLog.record({
+      actor: user,
+      projectId: nextPosition.projectId,
+      entityKind: 'position',
+      entityId: nextPosition.id,
+      action: existingPosIdx !== -1 ? 'position.reselected' : 'position.created',
+      summary: `Позиция ${nextPosition.systemTag}: принят подбор ${nextPosition.model} (${nextPosition.moduleName} ${nextPosition.moduleVersion}, кат. ${nextPosition.catalogVersion}) по требованию ред. ${nextPosition.requirementRevision}`,
+      after: {
+        model: nextPosition.model,
+        requirementId: nextPosition.requirementId,
+        requirementRevision: nextPosition.requirementRevision,
+        moduleVersion: nextPosition.moduleVersion,
+        catalogVersion: nextPosition.catalogVersion,
+      },
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+
+    return {
+      requirement: clone(updatedReq),
+      position: clone(nextPosition),
+    };
+  });
+}
+
+export async function updatePositionAccessories(
+  positionId: string,
+  accessories: Accessory[],
+  actor?: UserProfile,
+): Promise<EquipmentPosition> {
+  return runMockRequest('обновление комплектующих позиции', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const idx = db.positions.findIndex((p) => p.id === positionId);
+    if (idx === -1) {
+      throw new ApiError('NOT_FOUND', 'Позиция оборудования не найдена.');
+    }
+    const pos = db.positions[idx];
+    const proj = findProject(pos.projectId);
+    if (!can(user, 'calc:write', proj)) {
+      throw new ApiError('FORBIDDEN', 'Нет прав на изменение комплектующих позиции.');
+    }
+    pos.accessories = clone(accessories);
+    pos.updatedAt = new Date().toISOString();
+    return clone(pos);
+  });
+}
+
+export async function reopenStaleRequirement(
+  requirementId: string,
+  actor?: UserProfile,
+): Promise<Requirement> {
+  return runMockRequest('обновление устаревшего требования', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const idx = db.requirements.findIndex((r) => r.id === requirementId);
+    if (idx === -1) {
+      throw new ApiError('NOT_FOUND', 'Требование не найдено.');
+    }
+    const req = db.requirements[idx];
+    const proj = findProject(req.projectId);
+    if (!can(user, 'calc:write', proj)) {
+      throw new ApiError('FORBIDDEN', 'Нет прав на обновление требования.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextRev = (req.revision ?? 1) + 1;
+    let nextParams = clone(req.params);
+    let nextCalcRev = req.sourceCalcRevision;
+
+    if (req.sourceCalcId) {
+      const calc = db.calculations.find((c) => c.id === req.sourceCalcId);
+      if (calc) {
+        nextCalcRev = calc.revision ?? 1;
+        const src = {
+          kind: 'calc' as const,
+          refId: calc.id,
+          revision: nextCalcRev,
+          label: `${req.sourceCalcTitle || calc.title} · ред. ${nextCalcRev}`,
+        };
+        const updateOrPush = (key: string, value: number | undefined, unit: string) => {
+          if (!value || value <= 0) return;
+          const pIdx = nextParams.findIndex((p) => p.key === key);
+          const field: CalcField = { key, value, unit, source: src };
+          if (pIdx !== -1) nextParams[pIdx] = field;
+          else nextParams.push(field);
+        };
+        updateOrPush('airflowM3h', Math.round(calc.airflowM3h), 'м³/ч');
+        updateOrPush('pressurePa', calc.estimatedPressurePa ? Math.round(calc.estimatedPressurePa) : undefined, 'Па');
+        updateOrPush('heatKw', calc.thermalPowerKw ? Number(calc.thermalPowerKw.toFixed(1)) : undefined, 'кВт');
+      }
+    }
+
+    const updated: Requirement = {
+      ...req,
+      revision: nextRev,
+      params: nextParams,
+      sourceCalcRevision: nextCalcRev,
+      state: 'waiting',
+      staleReason: undefined,
+      updatedAt: nowIso,
+    };
+    db.requirements[idx] = updated;
+
+    eventLog.record({
+      actor: user,
+      projectId: updated.projectId,
+      entityKind: 'requirement',
+      entityId: updated.id,
+      action: 'requirement.synced_from_calc',
+      summary: `Требование ${updated.systemTag} синхронизировано до ред. ${nextRev} по актуальному расчёту`,
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+
+    return clone(updated);
+  });
+}
+
+/* ============================================================================
+ * STEP 1.7 — AUTO-VALIDATION POLICY & VEZA ENGINEER VERIFICATION LOOP
+ * ============================================================================ */
+
+export async function setVerificationPolicy(
+  policy: VerificationPolicy,
+  actor?: UserProfile,
+): Promise<{ policy: VerificationPolicy; positions: EquipmentPosition[] }> {
+  return runMockRequest('обновление политики проверки подборов', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    db.verificationPolicy = policy;
+
+    // Re-evaluate unreviewed positions under the newly selected policy
+    for (let i = 0; i < db.positions.length; i += 1) {
+      const pos = db.positions[i];
+      const currentStatus = pos.verificationRecord?.status ?? pos.verification;
+      if (
+        pos.supplier === 'ВЕЗА' &&
+        currentStatus !== 'verified' &&
+        currentStatus !== 'corrected' &&
+        currentStatus !== 'rejected'
+      ) {
+        const proj = findProject(pos.projectId);
+        const rec = evaluatePositionValidation(pos, proj, policy);
+        db.positions[i] = {
+          ...pos,
+          verification: rec.status,
+          verificationRecord: rec,
+        };
+      }
+    }
+
+    eventLog.record({
+      actor: user,
+      entityKind: 'position',
+      entityId: 'verification-policy',
+      action: 'verification.policy_changed',
+      summary: `Политика проверки подборов переключена на «${policy === 'full' ? 'Полная проверка (full)' : 'Выборочная по рискам (risk)'}»`,
+      visibility: 'all',
+      resolutionLevel: 'engineer',
+    });
+
+    return clone({
+      policy: db.verificationPolicy,
+      positions: db.positions,
+    });
+  });
+}
+
+export interface ReviewPositionInput {
+  positionId: string;
+  decision: 'in_review' | 'verified' | 'corrected' | 'rejected';
+  note?: string;
+  correctedModel?: string;
+  correctedExecution?: string;
+  rejectionHint?: string;
+}
+
+export async function reviewEquipmentPosition(
+  input: ReviewPositionInput,
+  actor?: UserProfile,
+): Promise<EquipmentPosition> {
+  return runMockRequest('проверка подбора инженером ВЕЗА', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const idx = db.positions.findIndex((p) => p.id === input.positionId);
+    if (idx === -1) {
+      throw new ApiError('NOT_FOUND', 'Позиция оборудования не найдена.');
+    }
+    const prev = db.positions[idx];
+    const proj = findProject(prev.projectId);
+    const nowIso = new Date().toISOString();
+
+    const baseRecord =
+      prev.verificationRecord ??
+      evaluatePositionValidation(prev, proj, db.verificationPolicy);
+
+    let nextPos: EquipmentPosition = { ...prev, updatedAt: nowIso };
+    let actionSummary = '';
+
+    if (input.decision === 'in_review') {
+      nextPos = {
+        ...nextPos,
+        verification: 'in_review',
+        verificationRecord: {
+          ...baseRecord,
+          status: 'in_review',
+          takenBy: user.name,
+        },
+      };
+      actionSummary = `Позиция ${prev.systemTag} (${prev.model || prev.kind}) взята в проверку (${user.name})`;
+    } else if (input.decision === 'verified') {
+      nextPos = {
+        ...nextPos,
+        state: prev.state === 'preliminary' ? 'selected' : prev.state,
+        verification: 'verified',
+        verificationRecord: {
+          ...baseRecord,
+          status: 'verified',
+          reviewedBy: user.name,
+          reviewedAt: nowIso,
+          decisionNote: input.note?.trim() || 'Подбор проверен инженером ВЕЗА без замечаний.',
+        },
+      };
+      actionSummary = `Подбор ${prev.systemTag} (${prev.model || prev.kind}) проверен инженером ВЕЗА`;
+    } else if (input.decision === 'corrected') {
+      const nextModel = input.correctedModel?.trim() || prev.model;
+      const nextExec = input.correctedExecution?.trim() || prev.execution;
+      const changes: string[] = [];
+      if (nextModel && nextModel !== prev.model) {
+        changes.push(`Модель: ${prev.model || '—'} → ${nextModel}`);
+      }
+      if (nextExec && nextExec !== prev.execution) {
+        changes.push(`Исполнение: ${prev.execution || '—'} → ${nextExec}`);
+      }
+      if (input.note?.trim()) {
+        changes.push(input.note.trim());
+      }
+      if (changes.length === 0) {
+        changes.push('Уточнены параметры комплектации инженером ВЕЗА');
+      }
+
+      nextPos = {
+        ...nextPos,
+        model: nextModel,
+        execution: nextExec,
+        state: 'selected',
+        verification: 'corrected',
+        accessories: prev.accessories.map((a) =>
+          nextModel && nextModel !== prev.model && a.origin === 'manual'
+            ? { ...a, checkAfterModelChange: true }
+            : a,
+        ),
+        verificationRecord: {
+          ...baseRecord,
+          status: 'corrected',
+          reviewedBy: user.name,
+          reviewedAt: nowIso,
+          decisionNote: input.note?.trim() || 'Подбор скорректирован инженером ВЕЗА.',
+          correctionDiff: {
+            fromModel: prev.model,
+            toModel: nextModel,
+            changes,
+          },
+        },
+      };
+      actionSummary = `Подбор ${prev.systemTag} исправлен инженером ВЕЗА: ${changes.join('; ')}`;
+    } else {
+      const reason = input.note?.trim();
+      if (!reason) {
+        throw new ApiError('VALIDATION', 'Укажите причину отклонения подбора.');
+      }
+      nextPos = {
+        ...nextPos,
+        verification: 'rejected',
+        verificationRecord: {
+          ...baseRecord,
+          status: 'rejected',
+          reviewedBy: user.name,
+          reviewedAt: nowIso,
+          decisionNote: reason,
+          rejectionHint:
+            input.rejectionHint?.trim() ||
+            'Уточните исходные данные в расчёте или выберите альтернативный типоразмер.',
+        },
+      };
+      actionSummary = `Подбор ${prev.systemTag} отклонён инженером ВЕЗА: ${reason}`;
+    }
+
+    db.positions[idx] = nextPos;
+
+    // Feedback loop: post a message in the project's chat thread so designer gets immediate notification
+    if (input.decision !== 'in_review') {
+      const projThread = db.threads.find((t) => t.projectId === nextPos.projectId);
+      if (projThread) {
+        projThread.messages.push({
+          id: `msg-ver-${Date.now()}`,
+          sender: 'veza',
+          authorId: user.id,
+          authorName: user.name,
+          authorInitials: user.initials,
+          authorRole: user.roleLabel,
+          timestamp: nowIso,
+          text: `${actionSummary}.${nextPos.verificationRecord?.rejectionHint ? ` Рекомендация: ${nextPos.verificationRecord.rejectionHint}` : ''}`,
+        });
+        projThread.updatedAt = nowIso;
+        projThread.unreadCount += 1;
+        projThread.turn = 'designer';
+      }
+    }
+
+    eventLog.record({
+      actor: user,
+      projectId: nextPos.projectId,
+      entityKind: 'position',
+      entityId: nextPos.id,
+      action: `position.verification_${input.decision}`,
+      summary: actionSummary,
+      before: { model: prev.model, verification: prev.verification },
+      after: { model: nextPos.model, verification: nextPos.verification },
+      visibility: 'all',
+      resolutionLevel: 'engineer',
+    });
+
+    return clone(nextPos);
+  });
+}
+
+/* ============================================================================
+ * STEP 1.8 & 1.9 — PARTIAL REQUEST SPLIT, MANUAL POSITION & KP GATE FROM SPEC
+ * ============================================================================ */
+
+export async function splitPartialRequestSubmission(
+  params: {
+    sourceRequestId: string;
+    selectedItemIds: string[];
+    targetStatus: 'preliminary' | 'exact_review';
+  },
+  actor?: UserProfile,
+): Promise<{ submitted: SelectionRequest; remaining: SelectionRequest | null }> {
+  return runMockRequest('частичная отправка позиций заявки', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const idx = db.requests.findIndex((r) => r.id === params.sourceRequestId);
+    if (idx === -1) {
+      throw new ApiError('NOT_FOUND', 'Заявка не найдена.');
+    }
+    const source = db.requests[idx];
+    const proj = findProject(source.projectId);
+    if (!can(user, 'request:write', proj)) {
+      throw new ApiError('FORBIDDEN', 'Нет прав на отправку заявки.');
+    }
+
+    const selectedSet = new Set(params.selectedItemIds);
+    const chosenItems = source.items.filter((i) => selectedSet.has(i.id));
+    const leftoverItems = source.items.filter((i) => !selectedSet.has(i.id));
+
+    if (chosenItems.length === 0) {
+      throw new ApiError('VALIDATION', 'Выберите хотя бы одну позицию для отправки.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const dueAt = new Date(Date.now() + 4 * 3600 * 1000).toISOString();
+
+    if (leftoverItems.length === 0) {
+      // All items selected — submit the source request directly
+      const updated: SelectionRequest = {
+        ...source,
+        status: params.targetStatus,
+        completenessLevel: params.targetStatus === 'exact_review' ? 'final' : 'preliminary',
+        allowPartialData: params.targetStatus === 'preliminary',
+        turn: 'veza',
+        dueAt,
+        updatedAt: nowIso,
+      };
+      db.requests[idx] = updated;
+      return { submitted: clone(updated), remaining: null };
+    }
+
+    // Create a new submitted request for the selected items and keep leftover items in draft
+    const nextCodeNum = 420 + db.requests.length + 1;
+    const submitted: SelectionRequest = {
+      ...clone(source),
+      id: `req-part-${Date.now()}`,
+      code: `ЗВ-2026-0${nextCodeNum}`,
+      title: `${source.title} (${chosenItems.map((i) => i.systemTag).join(', ')})`,
+      status: params.targetStatus,
+      completenessLevel: params.targetStatus === 'exact_review' ? 'final' : 'preliminary',
+      allowPartialData: params.targetStatus === 'preliminary',
+      revision: 1,
+      revisions: [
+        {
+          revision: 1,
+          savedAt: nowIso,
+          savedBy: user.name,
+          summary: `Частичная отправка (${chosenItems.length} из ${source.items.length} поз.)`,
+          changes: chosenItems.map((i) => `Отправлена система ${i.systemTag}`),
+        },
+      ],
+      turn: 'veza',
+      dueAt,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      items: clone(chosenItems),
+      vezaEngineerComment:
+        'Частичная заявка принята в работу ВЕЗА. Оставшиеся позиции сохранены в исходном черновике.',
+    };
+
+    const remaining: SelectionRequest = {
+      ...source,
+      items: clone(leftoverItems),
+      updatedAt: nowIso,
+    };
+
+    db.requests[idx] = remaining;
+    db.requests.unshift(submitted);
+
+    eventLog.record({
+      actor: user,
+      projectId: submitted.projectId,
+      entityKind: 'request',
+      entityId: submitted.id,
+      action: 'request.partial_submitted',
+      summary: `Частичная отправка ${submitted.code} (${chosenItems.map((i) => i.systemTag).join(', ')}); в черновике осталось ${leftoverItems.length} поз.`,
+      visibility: 'all',
+      resolutionLevel: 'engineer',
+    });
+
+    return { submitted: clone(submitted), remaining: clone(remaining) };
+  });
+}
+
+export async function addManualEquipmentPosition(
+  input: {
+    projectId: string;
+    systemTag: string;
+    kind: string;
+    model: string;
+    supplier: string;
+    airflowM3h?: number;
+    pressurePa?: number;
+    qty?: number;
+    unit?: string;
+    massKg?: number;
+    execution?: string;
+  },
+  actor?: UserProfile,
+): Promise<EquipmentPosition> {
+  return runMockRequest('добавление позиции оборудования вручную', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const proj = findProject(input.projectId);
+    if (!proj) throw new ApiError('NOT_FOUND', 'Проект не найден.');
+    if (!can(user, 'calc:write', proj)) {
+      throw new ApiError('FORBIDDEN', 'Нет прав на добавление позиций в этот проект.');
+    }
+    const tag = input.systemTag.trim();
+    if (!tag) throw new ApiError('VALIDATION', 'Укажите обозначение системы (например, В3).');
+
+    const nowIso = new Date().toISOString();
+    const src = { kind: 'manual' as const, label: 'Введено вручную' };
+    const params: CalcField[] = [];
+    if (input.airflowM3h && input.airflowM3h > 0) {
+      params.push({ key: 'airflowM3h', value: input.airflowM3h, unit: 'м³/ч', source: src });
+    }
+    if (input.pressurePa && input.pressurePa > 0) {
+      params.push({ key: 'pressurePa', value: input.pressurePa, unit: 'Па', source: src });
+    }
+
+    const created: EquipmentPosition = {
+      id: `pos-manual-${Date.now()}`,
+      projectId: input.projectId,
+      systemTag: tag,
+      kind: input.kind.trim() || 'Оборудование ОВиК',
+      model: input.model.trim() || undefined,
+      execution: input.execution?.trim() || undefined,
+      params,
+      qty: Math.max(1, Math.round(input.qty ?? 1)),
+      unit: input.unit?.trim() || 'шт.',
+      massKg: input.massKg && input.massKg > 0 ? input.massKg : undefined,
+      supplier: input.supplier.trim() || 'Другой поставщик',
+      state: 'manual',
+      operatingPoint: input.airflowM3h
+        ? { airflowM3h: input.airflowM3h, pressurePa: input.pressurePa }
+        : undefined,
+      accessories: [],
+      docs: [],
+      updatedAt: nowIso,
+    };
+
+    db.positions.push(created);
+
+    eventLog.record({
+      actor: user,
+      projectId: created.projectId,
+      entityKind: 'position',
+      entityId: created.id,
+      action: 'position.manual_created',
+      summary: `Добавлена ручная позиция ${created.systemTag}: ${created.kind} ${created.model || ''} (${created.supplier})`,
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+
+    return clone(created);
+  });
+}
+
+export async function createKpRequestFromSpec(
+  projectId: string,
+  actor?: UserProfile,
+): Promise<SelectionRequest> {
+  return runMockRequest('запрос КП по спецификации', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const proj = findProject(projectId);
+    if (!proj) throw new ApiError('NOT_FOUND', 'Проект не найден.');
+    if (!can(user, 'request:write', proj)) {
+      throw new ApiError('FORBIDDEN', 'Нет прав на формирование запроса КП.');
+    }
+
+    const unified = buildUnifiedProjectPositions(projectId, db.positions, db.requests);
+    const readiness = evaluateKpReadiness(unified, db.verificationPolicy);
+    if (!readiness.ready) {
+      throw new ApiError(
+        'VALIDATION',
+        `Запрос КП заблокирован проверкой (${db.verificationPolicy === 'full' ? 'полная проверка' : 'риск-политика'}): ${readiness.blockers[0]}`,
+      );
+    }
+
+    const vezaPositions = unified.filter((p) => p.supplier === 'ВЕЗА');
+    const nowIso = new Date().toISOString();
+    const nextCodeNum = 430 + db.requests.length + 1;
+
+    const kpRequest: SelectionRequest = {
+      id: `req-kp-${Date.now()}`,
+      code: `КП-2026-0${nextCodeNum}`,
+      title: `Запрос КП по спецификации — ${proj.shortName || proj.name}`,
+      projectId,
+      status: 'exact_review',
+      completenessLevel: 'kp',
+      allowPartialData: false,
+      revision: 1,
+      turn: 'veza',
+      dueAt: new Date(Date.now() + 8 * 3600 * 1000).toISOString(),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      engineerNote: `Сформировано из спецификации проекта (${vezaPositions.length} поз. ВЕЗА + комплектующие). Все позиции прошли проверку.`,
+      vezaEngineerComment: 'Спецификация принята менеджером ВЕЗА на расчёт коммерческого предложения.',
+      items: vezaPositions.map((p, idx) => ({
+        id: `kp-item-${Date.now()}-${idx}`,
+        systemTag: p.systemTag,
+        category: p.kind.toLowerCase().includes('вентил')
+          ? 'fan'
+          : p.kind.toLowerCase().includes('клапан')
+            ? 'valve'
+            : 'ahu',
+        modelHint: p.model,
+        airflowM3h: p.operatingPoint?.airflowM3h,
+        pressurePa: p.operatingPoint?.pressurePa,
+        execution: (p.execution as SelectionRequest['items'][number]['execution']) || 'Общепромышленное',
+        quantity: p.qty || 1,
+        notes:
+          p.accessories.filter((a) => a.needed).length > 0
+            ? `Комплектующие: ${p.accessories
+                .filter((a) => a.needed)
+                .map((a) => `${a.name} (${a.qty} ${a.unit})`)
+                .join(', ')}`
+            : undefined,
+      })),
+    };
+
+    db.requests.unshift(kpRequest);
+
+    eventLog.record({
+      actor: user,
+      projectId,
+      entityKind: 'request',
+      entityId: kpRequest.id,
+      action: 'request.kp_created_from_spec',
+      summary: `Сформирован запрос КП ${kpRequest.code} по спецификации (${vezaPositions.length} поз. ВЕЗА)`,
+      visibility: 'all',
+      resolutionLevel: 'engineer',
+    });
+
+    return clone(kpRequest);
+  });
+}
+
+

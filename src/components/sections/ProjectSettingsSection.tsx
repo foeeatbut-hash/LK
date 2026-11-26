@@ -6,6 +6,7 @@ import {
   Building2,
   Calendar,
   Check,
+  Download,
   FileText,
   Gauge,
   Headphones,
@@ -43,6 +44,7 @@ import {
   type CalcImpactGroup,
 } from '../../utils/projectData';
 import { formatShortDateRu } from '../../utils/timeFormat';
+import { serializeProjectToJson } from '../../utils/projectJsonImport';
 import { ProjectRoomsTable, ProjectSystemsTable } from './ProjectTablesEditor';
 
 export type ProjectSettingsGroupId =
@@ -339,6 +341,25 @@ export const ProjectSettingsSection: React.FC<ProjectSettingsSectionProps> = ({
     showSaved(nextArchived ? 'Проект перемещён в архив' : 'Проект восстановлен из архива');
   };
 
+  const handleExportProjectJson = () => {
+    const jsonText = serializeProjectToJson(
+      { ...draftProject, settings: draftSettings },
+      projectRooms,
+      projectSystems,
+    );
+    const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const safeCode = (draftProject.code || draftProject.shortName || draftProject.id)
+      .toLowerCase()
+      .replace(/[^a-zа-яё0-9_-]+/gi, '-');
+    a.download = `veza-project-${safeCode}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showSaved('Экспорт проекта сохранён в JSON');
+  };
+
   return (
     <div className="@container space-y-4">
       {/* Top project header strip */}
@@ -381,6 +402,15 @@ export const ProjectSettingsSection: React.FC<ProjectSettingsSectionProps> = ({
               {savedNotice}
             </span>
           )}
+          <button
+            type="button"
+            data-testid="project-settings-export-json-btn"
+            onClick={handleExportProjectJson}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border bg-[var(--surface)] border-[var(--line-2)] text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--hover)] transition-colors cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Экспорт JSON</span>
+          </button>
           {canArchive && (
             <button
               type="button"

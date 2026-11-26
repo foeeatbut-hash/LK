@@ -11,6 +11,7 @@ import {
   Columns2,
   FilePenLine,
   FolderKanban,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -28,12 +29,16 @@ import {
 } from 'lucide-react';
 import {
   ApiError,
+  acceptSelectionVariant,
+  addManualEquipmentPosition,
   applyCalculationToSystem,
   archiveCalculation,
   archiveProject,
   can,
+  createKpRequestFromSpec,
   createProjectWithData,
   createRequestDraft,
+  createRequirementFromCalc,
   deleteProject,
   deleteRequest,
   detachCalculationFromChain,
@@ -42,29 +47,40 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
   markThreadRead,
+  reopenStaleRequirement,
+  reviewEquipmentPosition,
   saveCalculation,
   saveProjectRooms,
   saveProjectSystems,
   sendMessage,
+  setVerificationPolicy,
   signOut,
+  splitPartialRequestSubmission,
   switchCurrentUser,
   transferProjectOrganization,
+  updatePositionAccessories,
   updateProject,
   updateRequest,
   type CabinetBootstrapData,
+  type CreateRequirementInput,
+  type ReviewPositionInput,
 } from '../../api';
 import type {
+  Accessory,
   CabinetNavigationIntent,
   CalcProgram,
   ChatAttachment,
   EquipmentCategory,
+  EquipmentPosition,
   HvacProject,
   HvacSystem,
   RequestEquipmentItem,
+  Requirement,
   Room,
   SavedCalculation,
   SelectionRequest,
   ThemeMode,
+  VerificationPolicy,
   VezaCatalogUnit,
   WorkspaceSection,
 } from '../../types/hvac';
@@ -88,6 +104,7 @@ import { CabinetNotifications } from '../CabinetNotifications';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { CalculationsSection } from '../sections/CalculationsSection';
 import { CommunicationSection } from '../sections/CommunicationSection';
+import { EquipmentSection } from '../sections/EquipmentSection';
 import { InvitesSection } from '../sections/InvitesSection';
 import { ProfileSection } from '../sections/ProfileSection';
 import {
@@ -168,6 +185,13 @@ const TOP_BAR_SECTIONS: SectionMeta[] = [
     icon: SlidersHorizontal,
     companion: 'communication',
     hasDropdown: 'selection',
+  },
+  {
+    id: 'equipment',
+    label: 'Оборудование',
+    shortLabel: 'Оборудование',
+    icon: Layers,
+    companion: 'selection',
   },
   {
     id: 'requests',
@@ -319,8 +343,10 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
     category?: EquipmentCategory | 'all';
     airflow?: number;
     pressure?: number;
+    tab?: 'modules' | 'catalog' | 'review';
     key: number;
   }>({ key: 0 });
+  const [activeRequirementId, setActiveRequirementId] = useState<string | null>(null);
 
   // Top bar menus, modals & drawers
   const [openDropdown, setOpenDropdown] = useState<DropdownSectionId | null>(null);
@@ -868,6 +894,140 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
     }
   };
 
+  const handleCreateSelectionRequirement = async (
+    input: CreateRequirementInput,
+    options?: { openSelectionBeside?: boolean },
+  ): Promise<Requirement | null> => {
+    setActionError(null);
+    try {
+      const created = await createRequirementFromCalc(input);
+      setActiveRequirementId(created.id);
+      setSelectionSeed((s) => ({
+        ...s,
+        tab: 'modules',
+        key: s.key + 1,
+      }));
+      await reloadCabinet(true);
+      if (options?.openSelectionBeside !== false) {
+        navigateToSection('selection', {
+          beside: true,
+          projectId: created.projectId,
+        });
+      }
+      return created;
+    } catch (err) {
+      showActionError(err);
+      return null;
+    }
+  };
+
+  const handleAcceptSelectionVariant = async (input: {
+    requirementId: string;
+    unitId: string;
+    preferredExecution?: string;
+  }): Promise<EquipmentPosition | null> => {
+    setActionError(null);
+    try {
+      const { position } = await acceptSelectionVariant(input);
+      await reloadCabinet(true);
+      return position;
+    } catch (err) {
+      showActionError(err);
+      return null;
+    }
+  };
+
+  const handleReopenStaleRequirement = async (requirementId: string) => {
+    setActionError(null);
+    try {
+      const updated = await reopenStaleRequirement(requirementId);
+      setActiveRequirementId(updated.id);
+      await reloadCabinet(true);
+    } catch (err) {
+      showActionError(err);
+    }
+  };
+
+  const handleUpdatePositionAccessories = async (
+    positionId: string,
+    accessories: Accessory[],
+  ) => {
+    setActionError(null);
+    try {
+      await updatePositionAccessories(positionId, accessories);
+      await reloadCabinet(true);
+    } catch (err) {
+      showActionError(err);
+    }
+  };
+
+  const handleChangeVerificationPolicy = async (policy: VerificationPolicy) => {
+    setActionError(null);
+    try {
+      await setVerificationPolicy(policy);
+      await reloadCabinet(true);
+    } catch (err) {
+      showActionError(err);
+    }
+  };
+
+  const handleReviewPosition = async (input: ReviewPositionInput) => {
+    setActionError(null);
+    try {
+      await reviewEquipmentPosition(input);
+      await reloadCabinet(true);
+    } catch (err) {
+      showActionError(err);
+      throw err;
+    }
+  };
+
+  const handleSplitPartialRequest = async (params: {
+    sourceRequestId: string;
+    selectedItemIds: string[];
+    targetStatus: 'preliminary' | 'exact_review';
+  }) => {
+    setActionError(null);
+    try {
+      const { submitted } = await splitPartialRequestSubmission(params);
+      setActiveRequestId(submitted.id);
+      await reloadCabinet(true);
+    } catch (err) {
+      showActionError(err);
+      throw err;
+    }
+  };
+
+  const handleAddManualPosition = async (input: {
+    projectId: string;
+    systemTag: string;
+    kind: string;
+    model: string;
+    supplier: string;
+    airflowM3h?: number;
+    pressurePa?: number;
+    qty?: number;
+    unit?: string;
+    massKg?: number;
+    execution?: string;
+  }) => {
+    setActionError(null);
+    try {
+      await addManualEquipmentPosition(input);
+      await reloadCabinet(true);
+    } catch (err) {
+      showActionError(err);
+      throw err;
+    }
+  };
+
+  const handleCreateKpFromSpec = async (projectId: string) => {
+    setActionError(null);
+    const createdKp = await createKpRequestFromSpec(projectId);
+    setActiveRequestId(createdKp.id);
+    await reloadCabinet(true);
+  };
+
   const handleCreateDraft = async (
     projectId?: string,
     initialItem?: Omit<RequestEquipmentItem, 'id'>,
@@ -1189,9 +1349,13 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                 category: 'ahu',
                 airflow: airflowM3h,
                 pressure: pressurePa,
+                tab: 'catalog',
                 key: s.key + 1,
               }));
               navigateToSection('selection', { beside: true, projectId: tab.projectId });
+            }}
+            onCreateSelectionRequirement={async (params) => {
+              await handleCreateSelectionRequirement(params, { openSelectionBeside: true });
             }}
             onOpenSettingsBeside={(projId, group) => {
               setSettingsInitialGroup(group ?? 'climate');
@@ -1213,14 +1377,27 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
       case 'selection':
         return (
           <SelectionSection
-            key={selectionSeed.key}
             catalog={data.catalog}
             projects={data.projects}
+            requirements={data.requirements}
+            positions={data.positions}
+            verificationPolicy={data.verificationPolicy}
+            activeRequirementId={activeRequirementId}
             activeProjectId={tab.projectId ?? activeProjectId}
             canWrite={canWriteProject}
             initialCategory={selectionSeed.category ?? 'all'}
             initialAirflow={selectionSeed.airflow}
             initialPressure={selectionSeed.pressure}
+            initialTab={selectionSeed.tab}
+            onSelectRequirement={(id) => setActiveRequirementId(id)}
+            onCreateManualRequirement={(input) =>
+              handleCreateSelectionRequirement(input, { openSelectionBeside: false })
+            }
+            onAcceptVariant={handleAcceptSelectionVariant}
+            onReopenStaleRequirement={handleReopenStaleRequirement}
+            onUpdatePositionAccessories={handleUpdatePositionAccessories}
+            onChangeVerificationPolicy={handleChangeVerificationPolicy}
+            onReviewPosition={handleReviewPosition}
             onAddUnitToDraft={(item, projId) => {
               void handleCreateDraft(projId || activeProjectId || undefined, item, true);
             }}
@@ -1237,8 +1414,58 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                 projectId: targetThread?.projectId ?? tab.projectId,
               });
             }}
+            onDiscussPositionInChat={(pos) => {
+              const targetThread =
+                data.threads.find((t) => t.projectId === pos.projectId) ?? data.threads[0];
+              if (targetThread) setActiveThreadId(targetThread.id);
+              setChatPrefill(
+                `Позиция ${pos.systemTag} (${pos.model}, ${pos.moduleName ?? 'ВЕЗА'} ${pos.moduleVersion ?? ''}, требование ред. ${pos.requirementRevision ?? 1}): L = ${pos.operatingPoint?.airflowM3h ?? '—'} м³/ч${pos.operatingPoint?.pressurePa ? `, Pсв = ${pos.operatingPoint.pressurePa} Па` : ''}. Прошу проверить комплектацию.`,
+              );
+              navigateToSection('communication', {
+                beside: true,
+                projectId: targetThread?.projectId ?? pos.projectId,
+              });
+            }}
           />
         );
+
+      case 'equipment': {
+        const equipProject = tabProject ?? activeProject ?? data.projects[0] ?? null;
+        return (
+          <EquipmentSection
+            project={equipProject}
+            positions={data.positions}
+            requests={data.requests}
+            systems={data.systems}
+            rooms={data.rooms}
+            calculations={data.calculations}
+            verificationPolicy={data.verificationPolicy}
+            canWrite={canWriteProject}
+            onUpdatePositionAccessories={handleUpdatePositionAccessories}
+            onAddManualPosition={handleAddManualPosition}
+            onCreateKpFromSpec={handleCreateKpFromSpec}
+            onOpenSelection={() => {
+              setSelectionSeed((s) => ({ ...s, tab: 'review', key: s.key + 1 }));
+              navigateToSection('selection', {
+                beside: true,
+                projectId: equipProject?.id ?? tab.projectId,
+              });
+            }}
+            onDiscussPosition={(pos) => {
+              const targetThread =
+                data.threads.find((t) => t.projectId === pos.projectId) ?? data.threads[0];
+              if (targetThread) setActiveThreadId(targetThread.id);
+              setChatPrefill(
+                `Позиция ${pos.systemTag} (${pos.model ?? pos.kind}) из спецификации: прошу проверить комплектацию и статус.`,
+              );
+              navigateToSection('communication', {
+                beside: true,
+                projectId: targetThread?.projectId ?? pos.projectId,
+              });
+            }}
+          />
+        );
+      }
 
       case 'requests':
         return (
@@ -1259,6 +1486,7 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
             onUpdateRequest={(req) => {
               void handleUpdateRequest(req);
             }}
+            onSplitPartialRequest={handleSplitPartialRequest}
             onDeleteRequest={(id) => {
               void handleDeleteRequest(id);
             }}

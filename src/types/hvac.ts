@@ -8,6 +8,7 @@ export type WorkspaceSection =
   | 'project_settings'
   | 'calculations'
   | 'selection'
+  | 'equipment'
   | 'requests'
   | 'communication'
   | 'profile'
@@ -31,6 +32,23 @@ export type RequestStatus =
   | 'preliminary'
   | 'exact_review'
   | 'proposal_ready';
+
+export type RequestFieldState =
+  | 'specified'
+  | 'estimated'
+  | 'engineer'
+  | 'later'
+  | 'not_needed';
+
+export type RequestCompletenessLevel = 'preliminary' | 'final' | 'kp';
+
+export interface RequestRevisionSnapshot {
+  revision: number;
+  savedAt: string; // ISO 8601
+  savedBy: string;
+  summary: string;
+  changes: string[];
+}
 
 export type ExecutionType =
   | 'Общепромышленное'
@@ -60,6 +78,10 @@ export interface RequestEquipmentItem {
   execution?: ExecutionType;
   quantity: number;
   notes?: string;
+  /** Per-field status for Step 1.8: задано / оценочно / определит инженер / будет позже / не нужно */
+  fieldStates?: Partial<
+    Record<'airflowM3h' | 'pressurePa' | 'temps' | 'heaterType' | 'execution', RequestFieldState>
+  >;
 }
 
 export interface SelectionRequest {
@@ -68,10 +90,12 @@ export interface SelectionRequest {
   title: string;
   projectId: string;
   status: RequestStatus;
+  completenessLevel?: RequestCompletenessLevel;
   allowPartialData: boolean;
   updatedAt: string; // ISO 8601
   createdAt: string; // ISO 8601
   revision?: number;
+  revisions?: RequestRevisionSnapshot[];
   turn?: 'designer' | 'veza' | 'none';
   dueAt?: string; // ISO 8601
   engineerNote: string;
