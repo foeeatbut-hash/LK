@@ -8,6 +8,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, '.'),
+      '@veza/core': path.resolve(__dirname, '../../packages/core/src/index.ts'),
+      '@veza/selection': path.resolve(__dirname, '../../packages/selection/src/index.ts'),
     },
   },
   server: {

@@ -9,13 +9,18 @@ import type {
   SelectionVariantSummary,
   VezaCatalogUnit,
 } from '../types/hvac';
+import { CATALOG_SNAPSHOT, PROGRAMS, type ProgramId } from '@veza/selection';
 import { selectVezaUnits } from './hvacCalculations';
+import {
+  isProgramCategory,
+  programAccessories,
+  runProgramForRequirement,
+  variantResultHash,
+} from './vezaProgramAdapter';
 
-export type VezaSelectionModuleId =
-  | 'verosa-web'
-  | 'fanselect-vran'
-  | 'valve-select'
-  | 'heater-select';
+// ВЕРОСА (ahu) остаётся примером без каталога; остальные категории считают
+// программы подбора `@veza/selection` на настоящих каталогах ВЕЗА.
+export type VezaSelectionModuleId = 'verosa-web' | ProgramId;
 
 export interface VezaModuleDescriptor {
   id: VezaSelectionModuleId;
@@ -28,6 +33,22 @@ export interface VezaModuleDescriptor {
   description: string;
 }
 
+const programDescriptor = (
+  id: ProgramId,
+  category: EquipmentCategory,
+  shortName: string,
+  description: string,
+): VezaModuleDescriptor => ({
+  id,
+  name: PROGRAMS[id].descriptor.title,
+  shortName,
+  category,
+  moduleVersion: `v${PROGRAMS[id].descriptor.version}`,
+  catalogVersion: CATALOG_SNAPSHOT.editions[id],
+  catalogDate: CATALOG_SNAPSHOT.editions[id],
+  description,
+});
+
 export const VEZA_SELECTION_MODULES: Record<EquipmentCategory, VezaModuleDescriptor> = {
   ahu: {
     id: 'verosa-web',
@@ -39,36 +60,24 @@ export const VEZA_SELECTION_MODULES: Record<EquipmentCategory, VezaModuleDescrip
     catalogDate: '12.11.2026',
     description: 'Центральные кондиционеры и приточные установки с рекуперацией, i-d и BIM.',
   },
-  fan: {
-    id: 'fanselect-vran',
-    name: 'FanSelect ВРАН / КРОС',
-    shortName: 'FanSelect',
-    category: 'fan',
-    moduleVersion: 'v3.4.1',
-    catalogVersion: '2026.11',
-    catalogDate: '12.11.2026',
-    description: 'Радиальные, осевые, крышные вентиляторы и противодымная вентиляция ДУ 400/600 °C.',
-  },
-  valve: {
-    id: 'valve-select',
-    name: 'Клапан-Подбор КПУ / КПД',
-    shortName: 'Клапан-Подбор',
-    category: 'valve',
-    moduleVersion: 'v2.9.0',
-    catalogVersion: '2026.10',
-    catalogDate: '28.10.2026',
-    description: 'Противопожарные и воздушные клапаны, расчёт живого сечения и приводов.',
-  },
-  heater: {
-    id: 'heater-select',
-    name: 'Термо-Подбор AeroBlast / АВО',
-    shortName: 'Термо-Подбор',
-    category: 'heater',
-    moduleVersion: 'v2.5.4',
-    catalogVersion: '2026.10',
-    catalogDate: '20.10.2026',
-    description: 'Воздушно-тепловые завесы, тепловентиляторы и водяные/электрические калориферы.',
-  },
+  fan: programDescriptor(
+    'osa-axial',
+    'fan',
+    'ОСА 300/301',
+    'Осевые вентиляторы ОСА 300/301: типоразмер, кривая и двигатель по таблицам каталога.',
+  ),
+  valve: programDescriptor(
+    'air-valve',
+    'valve',
+    'Клапаны ВЕЗА',
+    'Воздушные, противопожарные и обратные клапаны: размер по расходу и скорости, привод.',
+  ),
+  heater: programDescriptor(
+    'hemah-heater',
+    'heater',
+    'Воздухонагреватели',
+    'Воздухонагреватели: типоразмер по расходу и мощности (оценка).',
+  ),
 };
 
 export interface VezaModuleRequest {
@@ -82,6 +91,18 @@ export interface VezaSelectionVariant extends SelectionVariantSummary {
   summary: string;
   bimFormats: string[];
   isPartialPoint: boolean;
+  /** Подбор по оценочным данным (по правилам проверки такая позиция идёт инженеру). */
+  estimated?: boolean;
+  estimatedReasons?: string[];
+  /** Страница каталога-источника. */
+  sourceLabel?: string;
+  sourceFile?: string;
+  sourcePage?: number;
+  /** Хэш результата: версия подбора, по которой позиция становится `stale`. */
+  resultHash?: string;
+  /** Ключевые величины с признаком «из таблицы каталога / оценка». */
+  keyValues?: Array<{ label: string; value: string; exact: boolean }>;
+  traits?: Record<string, boolean | undefined>;
 }
 
 export interface VezaModuleResponse {
@@ -93,6 +114,12 @@ export interface VezaModuleResponse {
   requirementId: string;
   requirementRevision: number;
   variants: VezaSelectionVariant[];
+  /** true — данные примерные и не из каталога (ВЕРОСА). */
+  isExample: boolean;
+  /** Издание каталога человеческим текстом (для подписи экрана). */
+  catalogEdition: string;
+  warnings: string[];
+  estimated: boolean;
 }
 
 export function normalizeRequirementCategory(category: string): EquipmentCategory {
@@ -335,6 +362,10 @@ export function runVezaSelectionModule(
   const category = normalizeRequirementCategory(requirement.category);
   const descriptor = VEZA_SELECTION_MODULES[category];
 
+  if (isProgramCategory(category)) {
+    return runProgramModule(request, category);
+  }
+
   const airflowM3h = getRequirementNumericParam(requirement, 'airflowM3h');
   const pressurePa = getRequirementNumericParam(requirement, 'pressurePa');
   const heatKw = getRequirementNumericParam(requirement, 'heatKw');
@@ -421,6 +452,86 @@ export function runVezaSelectionModule(
     requirementId: requirement.id,
     requirementRevision: requirement.revision ?? 1,
     variants,
+    isExample: true,
+    catalogEdition: `${descriptor.catalogVersion}, ${descriptor.catalogDate}`,
+    warnings: [],
+    estimated: false,
+  };
+}
+
+/** Подбор по программам `@veza/selection`: вариант программы → вариант кабинета. */
+function runProgramModule(
+  request: VezaModuleRequest,
+  category: Exclude<EquipmentCategory, 'ahu'>,
+): VezaModuleResponse {
+  const { requirement } = request;
+  const run = runProgramForRequirement(requirement, category, request.preferredExecution);
+  const prog = PROGRAMS[run.programId].descriptor;
+  const heatKw = getRequirementNumericParam(requirement, 'heatKw');
+  const variants: VezaSelectionVariant[] = run.result.variants.map((v, idx) => {
+    const num = (key: string) => {
+      const x = v.values.find((k) => k.key === key)?.value;
+      return typeof x === 'number' ? x : undefined;
+    };
+    const size = v.values.find((k) => k.key === 'size' || k.key === 'section')?.value;
+    const motorKw = num('motorKw');
+    const operatingPoint: SelectionOperatingPoint = {
+      airflowM3h: v.operatingPoint.airflowM3h ?? 0,
+      pressurePa: v.operatingPoint.pressurePa ?? getRequirementNumericParam(requirement, 'pressurePa'),
+      heatKw: v.operatingPoint.heatKw ?? heatKw,
+      loadPercent: null,
+      motorPowerKw: motorKw !== undefined ? `${motorKw} кВт` : undefined,
+      dimensionsMm: typeof size === 'string' ? size.replace('×', ' × ') : undefined,
+    };
+    const reason = [v.margin?.text, v.estimated ? 'оценочно' : null].filter(Boolean).join('; ');
+    return {
+      unitId: v.modelId,
+      model: v.designation,
+      series: v.series,
+      category,
+      execution: v.execution ?? 'Общепромышленное',
+      recommended: idx === 0,
+      matchScore: Math.max(55, 96 - idx * 8),
+      reason: reason.charAt(0).toUpperCase() + reason.slice(1),
+      operatingPoint,
+      accessories: programAccessories(run.programId, v),
+      docs: [
+        {
+          kind: 'pdf',
+          label: `Каталог ВЕЗА: ${v.source.label}`,
+          url: `#catalog/${encodeURIComponent(v.source.file)}?page=${v.source.page}`,
+        },
+      ],
+      summary: `${prog.title}. ${v.estimatedReasons[0] ?? ''}`.trim(),
+      bimFormats: [],
+      isPartialPoint: v.estimated,
+      estimated: v.estimated,
+      estimatedReasons: v.estimatedReasons,
+      sourceLabel: v.source.label,
+      sourceFile: v.source.file,
+      sourcePage: v.source.page,
+      resultHash: variantResultHash(run.input, v),
+      keyValues: v.values.map((k) => ({
+        label: k.label,
+        value: `${k.value}${k.unit ? ` ${k.unit}` : ''}`,
+        exact: k.exact,
+      })),
+      traits: { ...v.traits },
+    };
+  });
+  return {
+    moduleId: run.programId,
+    moduleName: prog.title,
+    moduleVersion: `v${prog.version}`,
+    catalogVersion: run.result.catalogEdition,
+    computedAt: new Date().toISOString(),
+    requirementId: requirement.id,
+    requirementRevision: requirement.revision ?? 1,
+    variants,
+    isExample: false,
+    catalogEdition: run.result.catalogEdition,
+    warnings: run.result.warnings.map((w) => w.text),
+    estimated: run.result.estimated,
   };
 }
 
@@ -537,6 +648,8 @@ export function buildPositionFromSelection(params: {
     moduleVersion: moduleResponse.moduleVersion,
     catalogVersion: moduleResponse.catalogVersion,
     operatingPoint: variant.operatingPoint,
+    resultHash: variant.resultHash,
+    estimated: variant.estimated,
     variants: moduleResponse.variants.map((v) => ({
       unitId: v.unitId,
       model: v.model,
