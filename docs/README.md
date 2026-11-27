@@ -17,6 +17,7 @@
 | [lkout/plan.md](lkout/plan.md) | **План LKOUT** по шагам со статусом |
 | [lkin/plan.md](lkin/plan.md) | **План LKIN** по шагам со статусом |
 | [shared/integration.md](shared/integration.md) | Связь сторон: один сервер, кто чем владеет, общие статусы, события |
+| [../local/README.md](../local/README.md) | **Запуск LKOUT и LKIN на своём компьютере** (Windows, ярлыки) |
 | [lkout/run-local.md](lkout/run-local.md) | Запуск LKOUT на своём компьютере |
 | [../deploy/README.md](../deploy/README.md) | Установка обоих серверов на сервере ВЕЗА (Docker, инструкция администратора) |
 | [lkin/origin.md](lkin/origin.md) | Откуда взят код LKIN и что из Flux не перенесено |
