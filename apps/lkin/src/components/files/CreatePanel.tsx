@@ -1,4 +1,5 @@
 import React from 'react';
+import { useUploadStore } from '../../store/uploadStore';
 import { WindowDialog } from '../ui/WindowDialog';
 import { FileSpreadsheet, FileText, FileArchive, Folder, FolderPlus, Upload } from 'lucide-react';
 import ContextMenu, { type MenuItem } from '../ContextMenu';
@@ -108,20 +109,13 @@ export function useCreatePanel({ parent, windows = true, where, onCreated, inlin
     } finally { setBusy(false); }
   };
 
-  // Загрузка файла с компьютера в открытую папку сервера: файл читается целиком и уходит одним запросом (предел — 32 МБ)
+  // Загрузка файла с компьютера в открытую папку сервера: частями, с докачкой и вопросом при совпадении имён (uploadStore)
   const fileInput = React.useRef<HTMLInputElement>(null);
   const upload = React.useCallback(() => { if (parent) fileInput.current?.click(); }, [parent]);
   const onFiles = async (files: FileList | null) => {
     if (!parent || !files?.length) return;
-    setBusy(true);
-    try {
-      for (const file of Array.from(files)) {
-        if (file.size > 32 * 1024 * 1024) { addToast(`«${file.name}» больше 32 МБ: такой файл пока не загрузить из Проводника.`, 'error'); continue; }
-        const answer = await request({ action: 'createDraft', parent, name: file.name, base64: bytesToBase64(new Uint8Array(await file.arrayBuffer())) });
-        if ('error' in answer) addToast(answer.error.message, 'error'); else addToast(`Загружено: ${file.name}`, 'success');
-      }
-      await onCreated({ ok: true, place: 'windows', kind: 'text', name: files[0].name });
-    } finally { setBusy(false); if (fileInput.current) fileInput.current.value = ''; }
+    useUploadStore.getState().enqueue(Array.from(files).map((file) => ({ file, target: { rootId: parent.rootId, path: parent.relativePath } })));
+    if (fileInput.current) fileInput.current.value = '';
   };
   const element = <>
     {/* Поле есть только у панели с открытой папкой: у остальных панелей (черновики) загружать некуда */}

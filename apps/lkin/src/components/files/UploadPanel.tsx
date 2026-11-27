@@ -2,8 +2,7 @@ import React from 'react';
 import { Upload, X } from 'lucide-react';
 import { Btn, Dialog } from '../ui';
 import { useUploadStore, type UploadItem } from '../../store/uploadStore';
-import { pendingUploads, type PendingUpload } from '../../lib/explorerUploadCore';
-import { cancelUpload } from '../../lib/explorerUploadCore';
+import { cancelUpload, pendingUploads, type PendingUpload } from '../../lib/explorerUploadCore';
 import { useToastStore } from '../../store/toastStore';
 import { X as T } from './explorerTheme';
 
@@ -53,8 +52,8 @@ export default function UploadPanel() {
         <span className="min-w-0 flex-1 truncate font-medium" data-upload-summary>
           {running.length ? `Загрузка: ${items.length - running.length} из ${items.length} · ${percent}%` : items.length ? 'Загрузка завершена' : 'Есть недогруженные файлы'}
         </span>
-        {running.length > 0 && <button type="button" className={T.iconButton} onClick={cancelAll}>Отменить всё</button>}
-        {!running.length && items.length > 0 && <button type="button" aria-label="Скрыть" className={T.iconButton} onClick={clearFinished}><X size={14} /></button>}
+        {running.length > 0 && <button type="button" className={`rounded px-1.5 py-0.5 ${T.iconButton}`} onClick={cancelAll}>Отменить всё</button>}
+        {!running.length && items.length > 0 && <button type="button" aria-label="Скрыть" className={`rounded px-1.5 py-0.5 ${T.iconButton}`} onClick={clearFinished}><X size={14} /></button>}
       </div>
       {running.length > 0 && <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="h-1 w-full bg-black/10 dark:bg-white/10"><div className="h-full bg-[#0067c0] dark:bg-[#4cc2ff]" style={{ width: `${percent}%` }} /></div>}
       {stale.length > 0 && <div data-upload-resume className="border-b p-3" style={{ borderColor: 'inherit' }}>
@@ -71,8 +70,8 @@ export default function UploadPanel() {
             </div>
             {item.status === 'uploading' && <div className="mt-1 h-1 bg-black/10 dark:bg-white/10"><div className="h-full bg-[#0067c0] dark:bg-[#4cc2ff]" style={{ width: `${item.size ? Math.floor((item.sent / item.size) * 100) : 100}%` }} /></div>}
           </div>
-          {item.status === 'error' && <button type="button" className={T.iconButton} onClick={() => retry(item.id)}>Повторить</button>}
-          {(item.status === 'queued' || item.status === 'uploading' || item.status === 'error') && <button type="button" aria-label={`Отменить загрузку ${item.name}`} className={T.iconButton} onClick={() => cancel(item.id)}><X size={14} /></button>}
+          {item.status === 'error' && <button type="button" className={`rounded px-1.5 py-0.5 ${T.iconButton}`} onClick={() => retry(item.id)}>Повторить</button>}
+          {(item.status === 'queued' || item.status === 'uploading' || item.status === 'error') && <button type="button" aria-label={`Отменить загрузку ${item.name}`} className={`rounded px-1.5 py-0.5 ${T.iconButton}`} onClick={() => cancel(item.id)}><X size={14} /></button>}
         </li>)}
       </ul>
     </div>
