@@ -14,3 +14,6 @@ data/
 deploy/certs/*
 !deploy/certs/.gitkeep
 deploy/backups/
+
+# Снимок каталога — часть пакета подбора, собирается сценарием и хранится в репозитории
+!packages/selection/data/
