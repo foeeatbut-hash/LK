@@ -124,7 +124,8 @@ export function useCreatePanel({ parent, windows = true, where, onCreated, inlin
     } finally { setBusy(false); if (fileInput.current) fileInput.current.value = ''; }
   };
   const element = <>
-    <input ref={fileInput} type="file" multiple hidden aria-label="Загрузить файл" data-testid="explorer-upload" onChange={(event) => void onFiles(event.target.files)} />
+    {/* Поле есть только у панели с открытой папкой: у остальных панелей (черновики) загружать некуда */}
+    {parent && isServerExplorer() && <input ref={fileInput} type="file" multiple hidden aria-label="Загрузить файл" data-testid="explorer-upload" onChange={(event) => void onFiles(event.target.files)} />}
     {creating && !inline && <NameDialog place={creating.place} kind={creating.kind} name={name} setName={setName} inputRef={nameRef} busy={busy} onSubmit={() => void submit()} onCancel={() => setCreating(null)} />}
     {keyMenu && <ContextMenu x={keyMenu.x} y={keyMenu.y} onClose={() => setKeyMenu(null)} items={[createMenuItem(pick, windows, true, upload)]} />}
   </>;

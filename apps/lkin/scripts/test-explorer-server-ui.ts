@@ -33,6 +33,7 @@ async function main() {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('response', async (r) => { if (r.url().includes('/api/explorer/rpc') && process.env.DEBUG_RPC) console.log(r.status(), r.request().postData()?.slice(0, 120), (await r.text().catch(() => '')).slice(0, 200)); });
   const shot = (name: string) => page.screenshot({ path: path.join(shots, `${name}.png`) });
   try {
     await page.goto(base);
@@ -74,7 +75,7 @@ async function main() {
     const real = errors.filter((e) => !/favicon|Failed to load resource: the server responded with a status of 40[14]/.test(e));
     console.log('ошибки консоли:', real.length ? real : 'нет');
     console.log('OK: папка и файл на месте после перезагрузки');
-  } catch (e) { await shot('99-failure').catch(() => {}); throw e; }
+  } catch (e) { console.log('ошибки страницы:', errors.slice(0, 5)); await shot('99-failure').catch(() => {}); throw e; }
   finally { await browser.close(); }
 }
 main().then(() => { server.kill(); process.exit(0); }, (e) => { console.error(e); server.kill(); process.exit(1); });
