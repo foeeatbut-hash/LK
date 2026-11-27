@@ -9,7 +9,7 @@
  */
 import type { WindowsFileRef, WindowsFolderNode, WindowsQuickAccessItem } from '../../lib/windowsFiles';
 import { computerPlaces, networkPlaces } from './placesApi';
-import { HOME, COMPUTER, NETWORK, childPlace, placeForRef, placeForRoot, placeKey, refKey, type Place, type PlaceCatalog } from './places';
+import { HOME, COMPUTER, NETWORK, RECYCLE, childPlace, placeForRef, placeForRoot, placeKey, refKey, type Place, type PlaceCatalog } from './places';
 
 export type Kids = { status: 'loading' } | { status: 'error' } | { status: 'done'; folders: WindowsFolderNode[] };
 
@@ -55,6 +55,8 @@ export function expandChain(place: Place, catalog: PlaceCatalog): { key: string;
 export function buildRows(input: {
   catalog: PlaceCatalog; quick: WindowsQuickAccessItem[]; quickSupported: boolean;
   kids: Record<string, Kids>; expanded: ReadonlySet<string>; current: Place | null;
+  /** Проводник на сервере: вместо дисков и сети — «Проекты», «Мои файлы», «Общие», «Каталог ВЕЗА» и «Корзина» */
+  server?: boolean;
 }): NavRow[] {
   const { catalog, kids, expanded, current } = input;
   const rows: NavRow[] = [];
@@ -70,7 +72,7 @@ export function buildRows(input: {
 
   rows.push({ ...base, key: 'home', kind: 'row', depth: 0, label: HOME.name, place: HOME, selected: mark(HOME) });
 
-  const quick = input.quickSupported
+  const quick = input.server ? [] : input.quickSupported
     ? input.quick.map((item) => ({ name: item.name, pinned: item.pinned, ref: item.ref }))
     : catalog.roots.filter((root) => KNOWN.has(root.kind) && root.available).map((root) => ({ name: root.name, pinned: true, ref: { rootId: root.id, relativePath: '' } }));
   if (quick.length) {
@@ -100,6 +102,14 @@ export function buildRows(input: {
       }
     }
   };
+
+  if (input.server) {
+    // Сервер: места — корни хранилища; дисков компьютера и сети нет, пустые «Этот компьютер» и «Сеть» не показываются
+    for (const root of catalog.roots.filter((r) => r.available)) folderBranch(refKey({ rootId: root.id, relativePath: '' }), root.name, placeForRoot(root.id, catalog), 0);
+    sep('sep-recycle');
+    rows.push({ ...base, key: 'recycle', kind: 'row', depth: 0, label: RECYCLE.name, place: RECYCLE, selected: mark(RECYCLE) });
+    return rows;
+  }
 
   for (const cloud of catalog.cloud) folderBranch(refKey({ rootId: cloud.root.id, relativePath: '' }), cloud.name, placeForRoot(cloud.root.id, catalog), 0, 'cloud');
 

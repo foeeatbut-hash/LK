@@ -20,7 +20,7 @@ import type {
   WindowsCloudRoot, WindowsFolderNode, WindowsFileRef, WindowsRoot, WindowsVolume,
 } from '../../lib/windowsFiles';
 
-export type PlaceKind = 'home' | 'computer' | 'network' | 'folder';
+export type PlaceKind = 'home' | 'computer' | 'network' | 'folder' | 'recycle';
 
 export interface TrailStep {
   name: string;
@@ -42,6 +42,8 @@ const virtual = (kind: PlaceKind, name: string): Place => ({ kind, name, trail: 
 export const HOME: Place = virtual('home', 'Главная');
 export const COMPUTER: Place = virtual('computer', 'Этот компьютер');
 export const NETWORK: Place = virtual('network', 'Сеть');
+/** Корзина сервера: не папка, а отдельный вид окна (30 дней) */
+export const RECYCLE: Place = virtual('recycle', 'Корзина');
 
 export const placeFromTrail = (trail: TrailStep[]): Place => {
   const last = trail[trail.length - 1];

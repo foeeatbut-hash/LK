@@ -48,7 +48,7 @@ export default function NavPane({ place, onOpen, onOpenInNewTab }: {
   const menuItems = (row: NavRow): MenuItem[] => {
     const target = row.place!;
     const list: MenuItem[] = [{ label: 'Открыть', onClick: () => onOpen(target) }];
-    if (onOpenInNewTab) list.push({ label: 'Открыть в новой вкладке', onClick: () => onOpenInNewTab(target) });
+    if (onOpenInNewTab && target.kind !== 'recycle') list.push({ label: 'Открыть в новой вкладке', onClick: () => onOpenInNewTab(target) });
     // Закрепляются только настоящие папки: у черновика Flux нет пути в Windows
     if (quickSupported && target.ref && !target.ref.draftId && target.kind === 'folder') {
       const pinned = pinnedKeys.has(refKey(target.ref));

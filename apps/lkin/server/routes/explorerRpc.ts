@@ -405,6 +405,24 @@ async function read(c: Ctx, ref: WindowsFileRef) {
   return { ...entry, size: bytes.length, base64: bytes.toString('base64'), sha256: sha256(bytes) };
 }
 
+/** Картинки крупнее этого миниатюрой не показываются: она едет строкой в ответе, а значок формата ничем не хуже */
+const THUMB_MAX_BYTES = 2 * 1024 * 1024;
+const THUMB_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' };
+
+/**
+ * Миниатюра для вида «значки»: сама картинка, уменьшает её окно. Без отдельного
+ * уменьшения на сервере (нет зависимости, которая это умеет), поэтому только
+ * для небольших файлов. Права те же, что у чтения: resolve не отдаст закрытого.
+ */
+async function thumbnail(c: Ctx, ref: WindowsFileRef) {
+  const node = await resolve(c, ref);
+  if (node.t !== 'file') throw new Refusal('EINVAL', 'Миниатюра есть только у файла.');
+  const type = THUMB_TYPES[(node.file.name.split('.').pop() || '').toLowerCase()];
+  if (!type || Number(node.file.size) > THUMB_MAX_BYTES) return { dataUrl: '', width: 0, height: 0, thumbnail: false };
+  const bytes = await fileBytes(node.file);
+  return { dataUrl: `data:${type};base64,${bytes.toString('base64')}`, width: 0, height: 0, thumbnail: true };
+}
+
 async function write(c: Ctx, req: Extract<WindowsFilesRequest, { action: 'write' }>) {
   const node = await resolve(c, req.ref);
   if (node.t === 'cat') throw CATALOG_READONLY;
@@ -725,6 +743,7 @@ async function handle(c: Ctx, request: WindowsFilesRequest): Promise<unknown> {
     case 'list': return list(c, req);
     case 'children': return children(c, req);
     case 'stat': return entryOf(await resolve(c, req.ref));
+    case 'thumbnail': return thumbnail(c, req.ref);
     case 'read': return read(c, req.ref);
     case 'fileHash': { const { sha256: hash } = await read(c, req.ref); return { sha256: hash }; }
     case 'write': return write(c, req);

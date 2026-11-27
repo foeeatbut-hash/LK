@@ -39,7 +39,7 @@ import { useExplorerOperations } from '../files/useExplorerOperations';
 import { entryRef } from '../files/fileOps';
 import { useCreatePanel } from '../files/CreatePanel';
 import { isCreated } from '../files/createEntry';
-import { HOME, COMPUTER, NETWORK, childPlace, parentPlace, pathText, placeForRef, placeForRoot, placeKey, type Place } from '../files/places';
+import { HOME, COMPUTER, NETWORK, RECYCLE, childPlace, parentPlace, pathText, placeForRef, placeForRoot, placeKey, type Place } from '../files/places';
 import { placeOf } from '../files/tabsModel';
 import { isTypingTarget } from '../files/explorerKeys';
 import { orderedEntries, VIEW_LABELS, type FolderView } from '../files/viewModel';
@@ -134,7 +134,7 @@ export default function WindowsExplorer() {
   const selectAfterLoad = React.useRef<{ scope: string; kind: 'all' | 'end'; extend?: boolean } | null>(null);
   const wanted = React.useRef<string | null>(null);
   const busy = operations.busy || commandBusy;
-  const canWrite = !!ref && !!root?.available && !busy;
+  const canWrite = !!ref && !!root?.available && !root.readOnly && !busy;
   const releaseShellMenu = (menu: WindowsShellMenu) => {
     const token = String(menu.token);
     if (shellMenuInvoking.current.has(token)) { shellMenuClosePending.current.set(token, menu); return; }
@@ -175,7 +175,10 @@ export default function WindowsExplorer() {
       queueMicrotask(() => releaseShellMenu(active));
     }
   }, [shellMenuScope]);
-  const go = (next: Place) => { setRecycle(false); setShare(null); closeContext(); setHandlers(null); tabs.go(next); };
+  const go = (next: Place) => {
+    // «Корзина» в панели навигации — вид окна, а не папка: вкладка остаётся на прежнем месте
+    if (next.kind === 'recycle') { setShare(null); closeContext(); setHandlers(null); setRecycle(true); return; }
+    setRecycle(false); setShare(null); closeContext(); setHandlers(null); tabs.go(next); };
   const back = () => { setRecycle(false); tabs.back(); };
   const forward = () => { setRecycle(false); tabs.forward(); };
   const refresh = () => { void folder.reload(); void usePlacesStore.getState().load(true); };
@@ -374,7 +377,7 @@ export default function WindowsExplorer() {
     <CommandBar view={view} onView={setView} selected={selection.selected.length} busy={busy} canPaste={!!ops.clip && canWrite} onCut={() => void ops.cut(selection.selected)} onCopy={() => void ops.copy(selection.selected)} onPaste={() => void ops.paste()} onRename={askRename} onDelete={() => void ops.trash(selection.selected)} onShare={single && user?.id && !root?.network ? () => setShare(single) : undefined} onUndo={operations.undoLast} onRedo={operations.redoLast} undo={operations.undo.undo?.label} redo={operations.undo.redo?.label} pane={pane} onPane={setPane} onProperties={() => { if (single) showProperties(single); }} onBindFolder={canManageBindings && ref && root?.available ? () => setBindingDialog(ref) : undefined} createItems={canWrite ? panel.menuItem().items : undefined} />
     {lastBindingUndo && user?.id === lastBindingUndo.actorId && <button type="button" className="mx-3 my-1 self-start text-xs text-sky-700 underline dark:text-sky-300" onClick={() => void undoFolderBinding()}>Отменить последнее изменение привязки папки</button>}
     <div className="flex min-h-0 flex-1">
-      <NavPane place={place} onOpen={go} onOpenInNewTab={(next) => tabs.open(next, false)} />
+      <NavPane place={recycle ? RECYCLE : place} onOpen={go} onOpenInNewTab={(next) => tabs.open(next, false)} />
       <main ref={main} className="flex min-w-0 flex-1 flex-col" onDragOver={(e) => { if (canWrite) { e.preventDefault(); e.dataTransfer.dropEffect = e.ctrlKey ? 'copy' : 'move'; } }} onDrop={(e) => { if (ref) operations.drop(e); }} onContextMenu={(e) => { if (ref) { e.preventDefault(); openContext({ x: e.clientX, y: e.clientY }); } }}>
         {(folder.error || search.results.error || placesError) && <p role="alert" className="px-4 py-2 text-xs text-rose-600 dark:text-rose-400">{folder.error || search.results.error || placesError}</p>}
         {!!folder.listing?.unreadableCount && <p role="status" className="px-4 py-2 text-xs text-amber-700 dark:text-amber-300">Недоступных объектов пропущено: {folder.listing.unreadableCount}</p>}

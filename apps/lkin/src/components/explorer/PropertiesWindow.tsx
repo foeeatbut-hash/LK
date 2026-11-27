@@ -1,5 +1,6 @@
 import React from 'react';
-import { windowsFilesRequest, type WindowsFileEntry } from '../../lib/windowsFiles';
+import { isServerExplorer, windowsFilesRequest, type WindowsFileEntry } from '../../lib/windowsFiles';
+import FileVersionsSection from './FileVersionsSection';
 import { entryRef } from '../files/fileOps';
 import PropertiesDialog from './WindowsPropertiesDialog';
 
@@ -18,5 +19,9 @@ export default function PropertiesWindow({ entry, rootId, onClose }: { entry: Wi
     }).catch(() => undefined);
     return () => { alive = false; };
   }, [entry.fileId, rootId]);
-  return <PropertiesDialog entry={{ ...entry, ...systemProperties }} onClose={onClose} />;
+  // Версии есть у файлов сервера (у «Каталога ВЕЗА» номера в базе нет, версий тоже)
+  const versioned = isServerExplorer() && entry.kind === 'file' && !entry.draftId && !entry.fileId.startsWith('cat:');
+  return <PropertiesDialog entry={{ ...entry, ...systemProperties }} onClose={onClose}>
+    {versioned && <FileVersionsSection fileId={entry.fileId} name={entry.name} rootId={rootId} relativePath={entry.relativePath} />}
+  </PropertiesDialog>;
 }

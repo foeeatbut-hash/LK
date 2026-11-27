@@ -17,15 +17,17 @@ export interface SaveFileOutcome {
   /** Человек передумал: ругаться не надо */
   canceled: boolean;
   error: string;
+  /** Человек выбрал «Скачать на компьютер»: файл надо отдать браузеру, а не класть в папку сервера */
+  download?: boolean;
 }
 
 export type FluxSaveRequest =
-  | { id: number; mode: 'file'; title: string; name: string; bytes: Uint8Array; dir: string; resolve: (value: SaveFileOutcome) => void }
+  | { id: number; mode: 'file'; title: string; name: string; bytes: Uint8Array; dir: string; allowDownload?: boolean; resolve: (value: SaveFileOutcome) => void }
   | { id: number; mode: 'folder'; title: string; confirmLabel: string; resolve: (value: WindowsFileRef | null) => void };
 
 interface FluxSaveState {
   queue: FluxSaveRequest[];
-  saveFile: (options: { name: string; bytes: Uint8Array; dir?: string; title?: string }) => Promise<SaveFileOutcome>;
+  saveFile: (options: { name: string; bytes: Uint8Array; dir?: string; title?: string; allowDownload?: boolean }) => Promise<SaveFileOutcome>;
   pickFolder: (options?: { title?: string; confirmLabel?: string }) => Promise<WindowsFileRef | null>;
   done: (id: number) => void;
 }
@@ -34,9 +36,9 @@ let counter = 0;
 
 export const useFluxSaveStore = create<FluxSaveState>((set) => ({
   queue: [],
-  saveFile: ({ name, bytes, dir = '', title = 'Сохранить в Проводнике Flux' }) =>
+  saveFile: ({ name, bytes, dir = '', title = 'Сохранить в Проводнике Flux', allowDownload }) =>
     new Promise<SaveFileOutcome>(resolve => {
-      set(state => ({ queue: [...state.queue, { id: ++counter, mode: 'file', title, name, bytes, dir, resolve }] }));
+      set(state => ({ queue: [...state.queue, { id: ++counter, mode: 'file', title, name, bytes, dir, allowDownload, resolve }] }));
     }),
   pickFolder: ({ title = 'Выбрать папку', confirmLabel = 'Выбрать эту папку' } = {}) =>
     new Promise<WindowsFileRef | null>(resolve => {
