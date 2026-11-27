@@ -128,14 +128,21 @@ function WindowsFileSession({ initial }: { initial: WindowsFileRef | null }) {
     catch (e: any) { setError(String(e.message || 'Действие не выполнено.')); }
     finally { actionInFlight.current = false; setActing(false); }
   };
-  if (!initial) return <div className="p-6 text-sm text-slate-500 dark:text-slate-400">Откройте файл из Проводника Windows.</div>;
+  // Без моста файл лежит на сервере: редакторы документов компьютера и «Открыть в Windows» там не работают
+  const onServer = typeof window === 'undefined' || !(window as any).electron?.windowsFiles;
+  const downloadCurrent = () => {
+    if (!file) return;
+    const url = URL.createObjectURL(new Blob([base64ToBytes(file.base64).slice().buffer as ArrayBuffer], { type: 'application/octet-stream' }));
+    const link = window.document.createElement('a'); link.href = url; link.download = file.name; link.click(); URL.revokeObjectURL(url);
+  };
+  if (!initial) return <div className="p-6 text-sm text-slate-500 dark:text-slate-400">Откройте файл из Проводника.</div>;
   return <div className="flex h-full min-h-0 min-w-0 flex-col bg-white dark:bg-slate-900" onKeyDown={event => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && face === 'plain' && !decodeError && file) {
       event.preventDefault(); event.stopPropagation(); void runAction(savePlain);
     }
   }}>
     <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-2 text-xs dark:border-slate-700">
-      <span className="mr-auto truncate text-slate-500 dark:text-slate-400">{file?.storage === 'flux' ? 'Только в Flux' : 'Файл Windows'}{dirty ? ' · есть изменения' : ''}</span>
+      <span className="mr-auto truncate text-slate-500 dark:text-slate-400">{file?.storage === 'flux' ? 'Только в Flux' : onServer ? 'Файл на сервере' : 'Файл Windows'}{dirty ? ' · есть изменения' : ''}</span>
       {(document || nativeApp || (face === 'plain' && !decodeError)) && <button disabled={acting || saving || decodeError} className="fx-btn fx-btn-sm" onClick={() => void runAction(() => saveEditor.current ? saveEditor.current() : savePlain())}><Save className="h-3.5 w-3.5" />Сохранить</button>}
       {file?.storage === 'flux' && <button disabled={acting || saving} className="fx-btn fx-btn-sm" onClick={() => void runAction(publish)}><Upload className="h-3.5 w-3.5" />Отобразить в Windows</button>}
       <button disabled={acting || saving || !file} className="fx-btn fx-btn-sm" title="Обновить без потери правок" onClick={() => void runAction(async () => {
@@ -143,10 +150,13 @@ function WindowsFileSession({ initial }: { initial: WindowsFileRef | null }) {
         if ((save && !await save()) || (dirty && !await savePlain())) return;
         setError(''); setGeneration(v => v + 1);
       })}><RefreshCw className="h-3.5 w-3.5" /></button>
-      <button className="fx-btn fx-btn-sm" onClick={() => ref.current && void windowsFilesRequest({ action: 'open', ref: ref.current }).then(r => { if ('error' in r) setError(r.error.message); })}><ExternalLink className="h-3.5 w-3.5" />В Windows</button>
+      {onServer
+        ? <button disabled={!file} className="fx-btn fx-btn-sm" onClick={downloadCurrent}><ExternalLink className="h-3.5 w-3.5" />Скачать</button>
+        : <button className="fx-btn fx-btn-sm" onClick={() => ref.current && void windowsFilesRequest({ action: 'open', ref: ref.current }).then(r => { if ('error' in r) setError(r.error.message); })}><ExternalLink className="h-3.5 w-3.5" />В Windows</button>}
     </div>
     {error && <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-700 dark:bg-rose-950 dark:text-rose-300"><span className="mr-auto">{error}</span>{file && !nativeApp && !decodeError && face === 'plain' && <button disabled={acting || saving} className="fx-btn fx-btn-sm" onClick={() => void runAction(() => copy(encodePlainText(text, file)))}>Сохранить мою копию</button>}</div>}
-    {!file ? <div className="p-6 text-sm text-slate-500 dark:text-slate-400">Открытие файла…</div> : document || nativeApp ?
+    {!file ? <div className="p-6 text-sm text-slate-500 dark:text-slate-400">Открытие файла…</div> : (document || nativeApp) && onServer ?
+      <div className="p-6 text-sm text-slate-500 dark:text-slate-400">Редакторы документов компьютера в браузере недоступны. Файл можно скачать кнопкой выше.</div> : document || nativeApp ?
       <LocalOfficeEditor key={`${file.fileId}:${generation}`} app={nativeApp || 'docs'} file={file} fileRef={ref.current!} load={load} write={write} copy={copy} saveHandle={saveEditor} /> :
       face === 'plain' && !decodeError ? <textarea aria-label="Текст файла Windows" value={text} onChange={e => { textCurrent.current = e.target.value; setText(e.target.value); setDirty(true); }} spellCheck={false} className="min-h-0 flex-1 resize-none bg-white p-4 font-mono text-sm text-slate-800 outline-none dark:bg-slate-900 dark:text-slate-100" /> :
       <LocalImage file={file} />}

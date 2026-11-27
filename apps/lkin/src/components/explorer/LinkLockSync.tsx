@@ -11,6 +11,7 @@ import { useBindingLedger } from './useProjectFolderBindings';
  */
 export default function LinkLockSync() {
   const user = useStore((s) => s.user);
+  // Замки связанных файлов ставятся на файлы компьютера; у файлов на сервере замка нет, поэтому в браузере компонент пуст
   const hasBridge = typeof window !== 'undefined' && !!(window as any).electron?.windowsFiles;
   return user && hasBridge ? <LinkLockSyncInner /> : null;
 }

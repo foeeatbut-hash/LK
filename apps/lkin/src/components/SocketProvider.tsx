@@ -12,6 +12,7 @@ import { usePolicyStore } from '../store/policyStore';
 import { useDepartmentStore } from '../store/departmentStore';
 import { useNavigate } from 'react-router-dom';
 import { diagnostic } from '../lib/diagnostics';
+import { emitBrowserFilesChanged } from '../lib/windowsFiles';
 
 // ── Реальное соединение socket.io — всегда ──
 // Раньше в «локальном режиме» подключалась мок-заглушка с локальным эхом,
@@ -281,6 +282,12 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
     const handlePresenceOff = (d: { userId?: string; at?: number }) =>
       usePresenceStore.getState().setOffline(String(d?.userId || ''), Number(d?.at) || Date.now());
 
+    // Другой сотрудник изменил общую папку Проводника: открытые окна перечитают список
+    const handleExplorerChanged = (data: any) => {
+      if (data?.by && data.by === userId) return; // своё изменение окно уже получило из ответа
+      emitBrowserFilesChanged({ rootId: String(data?.rootId || ''), relativePath: String(data?.relativePath || ''), rescan: true });
+    };
+    activeSocket.on('explorer:changed', handleExplorerChanged);
     activeSocket.on('presence:list', handlePresenceList);
     activeSocket.on('presence:online', handlePresenceOn);
     activeSocket.on('presence:offline', handlePresenceOff);
@@ -326,6 +333,7 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
     return () => {
       clearInterval(recheckTimer);
       window.removeEventListener('focus', recheck);
+      activeSocket.off('explorer:changed', handleExplorerChanged);
       activeSocket.off('presence:list', handlePresenceList);
       activeSocket.off('presence:online', handlePresenceOn);
       activeSocket.off('presence:offline', handlePresenceOff);
