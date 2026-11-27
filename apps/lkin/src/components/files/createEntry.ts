@@ -11,7 +11,7 @@
  */
 import { blankBytes } from '../../lib/blankFiles';
 import { zip } from '../../../feedback/zip';
-import { bytesToBase64, type WindowsFileEntry, type WindowsFileRef, type WindowsFilesRequest, type WindowsFilesResponse } from '../../lib/windowsFiles';
+import { bytesToBase64, isServerExplorer, type WindowsFileEntry, type WindowsFileRef, type WindowsFilesRequest, type WindowsFilesResponse } from '../../lib/windowsFiles';
 
 /** Где появится объект: в настоящей папке Windows или только во Flux (черновик). */
 export type CreatePlace = 'windows' | 'flux';
@@ -119,10 +119,13 @@ export function createdMessage(outcome: Created, where = 'в Windows'): string {
 
 /** Заголовок окна имени: по нему человек видит, куда именно попадёт объект. */
 export function createTitle(place: CreatePlace, kind: CreateKind): string {
+  // На сервере одно место, подписи про Windows и Flux человеку ничего не говорят
+  if (isServerExplorer()) return kind === 'folder' ? 'Новая папка' : 'Новый файл';
   if (place === 'flux') return kind === 'folder' ? 'Новая папка Flux' : kind === 'archive' ? 'Новый архив Flux' : 'Новый файл Flux';
   return kind === 'folder' ? 'Новая папка Windows' : 'Новый файл Windows';
 }
 
 export function createHint(place: CreatePlace): string {
+  if (isServerExplorer()) return 'Объект появится в этой папке на сервере и будет виден тем, у кого есть доступ.';
   return place === 'flux' ? 'Объект сохранится только в Flux. Позже его можно сохранить в Windows.' : 'Объект появится в настоящем каталоге Windows.';
 }

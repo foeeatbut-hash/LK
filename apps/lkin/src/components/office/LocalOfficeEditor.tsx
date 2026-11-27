@@ -31,7 +31,7 @@ interface Props {
 }
 async function native(request: object): Promise<any> {
   const bridge = (window as any).electron?.localOffice;
-  if (!bridge) throw new Error('Локальные редакторы доступны в portable Flux.');
+  if (!bridge) throw new Error('Редакторы документов компьютера в браузере недоступны: файл на сервере можно скачать.');
   const result = await bridge.invoke(request);
   if ('error' in result) throw new Error(result.error.message);
   return result.data;

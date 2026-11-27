@@ -27,11 +27,17 @@ export interface SaveResult {
   error: string;
 }
 
-/** Мост к папкам компьютера есть только в установленной программе */
+/**
+ * Мост к папкам компьютера есть только в установленной программе. В браузере
+ * «выгрузить» остаётся скачиванием на компьютер человека; положить файл в
+ * папку сервера — saveBytesToServer: человек выбирает её в окне Проводника.
+ */
 export const hasFluxExplorer = (): boolean => typeof window !== 'undefined' && !!(window as any).electron?.windowsFiles;
 
 /** Больше мост за один раз не записывает (предел файла Проводника) */
 const MAX_SAVE_BYTES = 64 * 1024 * 1024;
+/** Тело запроса к серверу ограничено 50 МБ вместе с base64 */
+const MAX_SERVER_SAVE_BYTES = 32 * 1024 * 1024;
 
 /** base64 из байтов — без промежуточной строки на десятки мегабайт */
 export function toBase64(bytes: Uint8Array): string {
@@ -86,6 +92,17 @@ export async function saveBytes(name: string, bytes: Uint8Array, dirOrOptions: s
   }
   const result = await useFluxSaveStore.getState().saveFile({ name, bytes, dir: options.dir, title: options.title });
   announce(result, options.quiet);
+  return result;
+}
+
+/** Положить байты в папку на сервере: окно «Сохранить в Проводнике» работает на корнях «Проекты», «Общие», «Личные». */
+export async function saveBytesToServer(name: string, bytes: Uint8Array, options: SaveOptions = {}): Promise<SaveResult> {
+  // Запрос идёт одним телом JSON с base64: большие файлы кладутся загрузкой кусками, а не отсюда
+  if (bytes.byteLength > MAX_SERVER_SAVE_BYTES) {
+    return { ok: false, path: '', canceled: false, error: `Файл «${name}» больше 32 МБ: в папку сервера он ложится загрузкой файла, а не сохранением из программы.` };
+  }
+  const result = await useFluxSaveStore.getState().saveFile({ name, bytes, dir: options.dir, title: options.title });
+  if (result.ok && !options.quiet) { try { useToastStore.getState().addToast(`Сохранено: ${result.path}`, 'success'); } catch { /* уведомление не должно ронять сохранение */ } }
   return result;
 }
 

@@ -2,8 +2,6 @@ import { useEffect } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import WindowsExplorer from '../components/explorer/WindowsExplorer';
 import SharedFilesFolder from '../components/explorer/SharedFilesFolder';
-import { Empty } from '../components/ui';
-import { hasFluxExplorer } from '../lib/saveToWindows';
 import { useToastStore } from '../store/toastStore';
 
 /** Параметры ссылок прежнего Проводника: они указывали на файл или папку архива Flux */
@@ -33,14 +31,6 @@ function LegacyLinkNotice() {
   return null;
 }
 
-/** Без моста к папкам компьютера Проводнику показывать нечего: он работает только в установленной программе */
-function ExplorerNeedsWindows() {
-  return <div className="h-full min-h-0 flex items-center justify-center" data-explorer-unavailable>
-    <Empty title="Проводник работает в Flux для Windows"
-      text="В браузере нет доступа к папкам и дискам компьютера. Откройте Flux, установленный на компьютере, чтобы работать с файлами." />
-  </div>;
-}
-
 export default function Explorer() {
   const [params] = useSearchParams();
   const location = useLocation();
@@ -50,6 +40,7 @@ export default function Explorer() {
   if (shared) return <SharedFilesFolder embedded />;
   return <>
     <LegacyLinkNotice />
-    {hasFluxExplorer() ? <WindowsExplorer /> : <ExplorerNeedsWindows />}
+    {/* Без моста Проводник работает с серверным хранилищем (src/lib/windowsFiles.ts), поэтому открыт всегда */}
+    <WindowsExplorer />
   </>;
 }

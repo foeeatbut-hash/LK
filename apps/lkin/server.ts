@@ -81,6 +81,7 @@ import { registerEntityIdMigrationRoutes } from './server/routes/entityIdMigrati
 import { registerImportDictRoutes } from './server/routes/importDict.js';
 import { registerEquipmentDraftRoutes } from './server/routes/equipmentDraft.js';
 import { registerExplorerRoutes } from './server/routes/explorer.js';
+import { registerExplorerRpcRoutes } from './server/routes/explorerRpc.js';
 import { registerModuleAttachRoutes } from './server/routes/moduleAttach.js';
 import { registerProjectFolderBindingRoutes } from './server/routes/projectFolderBindings.js';
 import { registerFileSharingRoutes } from './server/routes/fileSharing.js';
@@ -968,6 +969,8 @@ registerNotificationRoutes(app);
 
 // Проводник (папки, файлы, корзина) вынесен в server/routes/explorer.ts
 registerExplorerRoutes(app, { can: userCan });
+// Проводник на серверном хранилище: запросы моста WindowsFilesRequest в браузере идут сюда
+registerExplorerRpcRoutes(app, { can: userCan, chunkBytes: limits.chunkBytes });
 // Прикрепление результата программы к проекту (flux.attach): файл в папку проекта «Результаты программ»
 registerModuleAttachRoutes(app, { can: userCan });
 registerProjectFolderBindingRoutes(app, { mayManage: req => mayFeature(req, 'project.manage') });

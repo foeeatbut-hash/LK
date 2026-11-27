@@ -1,4 +1,4 @@
-import type { WindowsFileRef, WindowsFilesRequest, WindowsFilesResponse } from '../../filesystem/contracts';
+import type { WindowsFileRef, WindowsFilesChanged, WindowsFilesRequest, WindowsFilesResponse, WindowsSearchEvent } from '../../filesystem/contracts';
 
 export type { WindowsFileRef, WindowsFileEntry, WindowsFileContent, WindowsFileHistory, WindowsRoot, WindowsVolume, WindowsKnownFolder, WindowsFilesRequest, WindowsFilesResponse, WindowsFilesChanged, WindowsEquipmentSourcePick, WindowsEquipmentSourceFolderPick, ImportedFileBytes, ImportedFileRef, PortableFolderLocator, SelectionProvenance } from '../../filesystem/contracts';
 // Команды Проводника Windows 11 (этап A моста): поиск, дерево, миниатюры, меню Windows, корзина, отмена, план публикации.
@@ -35,10 +35,74 @@ function newCancelId(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-/** Браузерный запуск не выдаёт фиктивный список: действия требуют нативного Проводника. */
+/** Нет моста к дискам компьютера — Проводник работает с файлами на сервере: черновиков, «Windows» и «Flux» там нет. */
+export const isServerExplorer = (): boolean => typeof window !== 'undefined' && !bridge();
+
+/** Подписчики изменений в браузере: свои действия приходят из ответа сервера, чужие — событием сокета. */
+const browserChangeListeners = new Set<(change: WindowsFilesChanged) => void>();
+const browserSearchListeners = new Set<(event: WindowsSearchEvent) => void>();
+
+/** Событие «в этой папке что-то изменилось» (от сокета или от своего действия): окна с этой папкой перечитают список. */
+export function emitBrowserFilesChanged(change: WindowsFilesChanged): void {
+  for (const listener of [...browserChangeListeners]) { try { listener(change); } catch { /* чужой подписчик не должен ломать остальных */ } }
+}
+
+// Раскладка окна Проводника (ширина дерева, вид, вкладки) — привычка человека на этом компьютере, а не данные сервера:
+// серверу о ней знать незачем, поэтому хранится в браузере. Недоступное хранилище не ломает окно: всё откроется по умолчанию.
+const VIEW_STATE_PREFIX = 'lkin.explorer.view:';
+function viewStateRequest(request: WindowsFilesRequest): WindowsFilesResponse | null {
+  try {
+    if (request.action === 'viewStateGet') {
+      const out: Record<string, unknown> = {};
+      for (const key of request.keys) { const raw = window.localStorage.getItem(VIEW_STATE_PREFIX + key); if (raw !== null) out[key] = JSON.parse(raw); }
+      return { ok: true, data: out };
+    }
+    if (request.action === 'viewStateSet') {
+      for (const [key, value] of Object.entries(request.entries)) window.localStorage.setItem(VIEW_STATE_PREFIX + key, JSON.stringify(value));
+      return { ok: true, data: {} };
+    }
+    if (request.action === 'viewStateDelete') {
+      for (const key of request.keys) window.localStorage.removeItem(VIEW_STATE_PREFIX + key);
+      return { ok: true, data: {} };
+    }
+  } catch { return { ok: true, data: {} }; }
+  return null;
+}
+
+/** Диски и папки компьютера из браузера недоступны: понятный отказ, а не молчание. */
+const DISK_PATH = /^\s*"?([a-zA-Z]:([\\/]|$)|\\\\)/u;
+
+/** Запросы Проводника в браузере идут на сервер: он выполняет их на серверном хранилище с проверкой прав. */
+async function serverRequest<T>(request: WindowsFilesRequest, signal?: AbortSignal): Promise<WindowsFilesResponse<T>> {
+  const local = viewStateRequest(request);
+  if (local) return local as WindowsFilesResponse<T>;
+  if (request.action === 'resolveAddress' && DISK_PATH.test(request.text)) {
+    return { ok: false, error: { code: 'EOUTSIDE', message: 'Диски и папки компьютера в браузере недоступны. Файлы лежат на сервере: «Проекты», «Общие», «Личные».' } };
+  }
+  try {
+    const response = await fetch('/api/explorer/rpc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal });
+    const body = await response.json().catch(() => null) as (WindowsFilesResponse<T> & { changes?: Array<{ rootId: string; relativePath: string }> }) | null;
+    if (!body || typeof body.ok !== 'boolean') {
+      const message = response.status === 413 ? 'Файл слишком большой для передачи одним запросом.' : 'Сервер не ответил на запрос Проводника.';
+      return { ok: false, error: { code: `HTTP_${response.status}`, message } };
+    }
+    if (body.ok) {
+      // Своё окно узнаёт об изменении сразу из ответа: сокет приходит остальным
+      for (const change of body.changes || []) emitBrowserFilesChanged({ rootId: change.rootId, relativePath: change.relativePath, rescan: true });
+      if (request.action === 'search') { for (const listener of [...browserSearchListeners]) { try { listener(body.data as WindowsSearchEvent); } catch { /* см. выше */ } } }
+      return { ok: true, data: body.data };
+    }
+    return { ok: false, error: (body as { error: { code: string; message: string } }).error };
+  } catch (cause: any) {
+    if (cause?.name === 'AbortError') return { ok: false, error: { code: 'ABORTED', message: 'Действие отменено.' } };
+    return { ok: false, error: { code: 'BRIDGE_UNAVAILABLE', message: 'Нет связи с сервером. Проверьте соединение и повторите действие.' } };
+  }
+}
+
+/** Электронный мост, если он есть (устаревший путь), иначе — сервер. */
 export async function windowsFilesRequest<T = unknown>(request: WindowsFilesRequest, options: { signal?: AbortSignal } = {}): Promise<WindowsFilesResponse<T>> {
   const api = bridge();
-  if (!api) return { ok: false, error: { code: 'PORTABLE', message: 'Папки компьютера доступны в установленной версии Flux. В браузере открыт архив документов проекта.' } };
+  if (!api) return serverRequest<T>(request, options.signal);
   const signal = options.signal;
   // Через мост едет только cloneable-данные: сам сигнал остаётся в странице и превращается в cancel(id).
   const cancelId = signal && api.cancel ? newCancelId() : undefined;
@@ -52,12 +116,18 @@ export async function windowsFilesRequest<T = unknown>(request: WindowsFilesRequ
 }
 
 export function onWindowsFilesChanged(callback: (change: import('../../filesystem/contracts').WindowsFilesChanged) => void): () => void {
-  return bridge()?.onChanged(callback) || (() => undefined);
+  const api = bridge();
+  if (api) return api.onChanged(callback);
+  browserChangeListeners.add(callback);
+  return () => { browserChangeListeners.delete(callback); };
 }
 
-/** Страницы поиска приходят событиями, отдельно от ответа на команду search; без моста — пустая подписка. */
+/** Страницы поиска приходят событиями, отдельно от ответа на команду search; в браузере событие рождает ответ сервера. */
 export function onWindowsFilesSearch(callback: (event: import('../../filesystem/contracts').WindowsSearchEvent) => void): () => void {
-  return bridge()?.onSearch?.(callback) || (() => undefined);
+  const api = bridge();
+  if (api) return api.onSearch?.(callback) || (() => undefined);
+  browserSearchListeners.add(callback);
+  return () => { browserSearchListeners.delete(callback); };
 }
 
 /**
