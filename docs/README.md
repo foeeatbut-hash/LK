@@ -18,6 +18,7 @@
 | [lkin/plan.md](lkin/plan.md) | **План LKIN** по шагам со статусом |
 | [shared/integration.md](shared/integration.md) | Связь сторон: один сервер, кто чем владеет, общие статусы, события |
 | [lkout/run-local.md](lkout/run-local.md) | Запуск LKOUT на своём компьютере |
+| [../deploy/README.md](../deploy/README.md) | Установка обоих серверов на сервере ВЕЗА (Docker, инструкция администратора) |
 | [lkin/origin.md](lkin/origin.md) | Откуда взят код LKIN и что из Flux не перенесено |
 | [lkout/decisions.md](lkout/decisions.md) | Решения: модель обслуживания, проверка подборов, вход, метрики |
 | [lkout/tz/](lkout/tz/) | ТЗ кабинета проектировщика (1–3) |
