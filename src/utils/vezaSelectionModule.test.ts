@@ -9,7 +9,7 @@ import {
   resetMockDb,
   saveCalculation,
   setApiSimConfig,
-} from '../api';
+} from '../api/local';
 import {
   buildPositionFromSelection,
   runVezaSelectionModule,

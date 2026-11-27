@@ -430,6 +430,9 @@ export const SelectionModuleWorkspace: React.FC<SelectionModuleWorkspaceProps> =
                     <span className="px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--line-2)] font-mono-tech text-[10px] text-[var(--text-2)]">
                       {moduleResponse.moduleVersion} · кат. {moduleResponse.catalogVersion}
                     </span>
+                    <span className="px-1.5 py-0.5 rounded border border-[var(--line-2)] text-[10px] text-[var(--text-2)]">
+                      пример данных — до подключения программ подбора ВЕЗА
+                    </span>
                   </div>
                   <p className="text-[11px] text-[var(--text-2)] mt-0.5">
                     Требование <strong className="font-mono-tech text-[var(--text)]">{selectedRequirement.systemTag}</strong> · ред. {selectedRequirement.revision ?? 1}

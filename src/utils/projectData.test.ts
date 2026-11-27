@@ -11,7 +11,7 @@ import {
   setApiSimConfig,
   switchCurrentUser,
   updateProject,
-} from '../api';
+} from '../api/local';
 import {
   calculateBarometricPressureKPa,
   findSp131City,

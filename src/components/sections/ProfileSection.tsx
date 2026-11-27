@@ -14,7 +14,6 @@ import {
   ApiError,
   ROLE_TITLES,
   changePassword,
-  registerOtherDeviceSession,
   revokeOtherSessions,
   updateMyProfile,
 } from '../../api';
@@ -85,20 +84,6 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
       setPassNotice('Пароль успешно изменён.');
     } catch (err) {
       setPassError(err instanceof ApiError ? err.message : 'Не удалось изменить пароль.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSimulateOtherDevice = async () => {
-    setBusy(true);
-    try {
-      await registerOtherDeviceSession(
-        'Safari · iPhone / Ноутбук (другое устройство)',
-        'Санкт-Петербург',
-      );
-      await onRefresh();
-      setSessionNotice('Зафиксирован вход с другого устройства.');
     } finally {
       setBusy(false);
     }
@@ -364,14 +349,6 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
             </ul>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleSimulateOtherDevice()}
-                className="px-3 py-1.5 text-xs font-medium text-[var(--text)] bg-[var(--side)] hover:bg-[var(--hover)] border border-[var(--line-2)] rounded-lg cursor-pointer"
-              >
-                Симулировать вход с другого устройства
-              </button>
               {otherSessionsCount > 0 && (
                 <button
                   type="button"

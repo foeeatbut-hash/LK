@@ -108,3 +108,35 @@ export function getDb(): MockDbState {
 export function resetMockDb(): void {
   db = createInitialState();
 }
+
+/** Пустое хранилище для сервера: без демо-проектов и демо-пользователей.
+ *  Каталог — образец данных для программ подбора, пока нет настоящего. */
+export function createEmptyDbState(): MockDbState {
+  return {
+    organizations: [],
+    users: [],
+    passwordsByEmail: {},
+    emailCodesByToken: {},
+    resetCodesByEmail: {},
+    invites: [],
+    sessions: [],
+    currentUserId: null,
+    verificationPolicy: 'full',
+    projects: [],
+    rooms: [],
+    systems: [],
+    catalog: clone(VEZA_CATALOG),
+    calculations: [],
+    requirements: [],
+    positions: [],
+    requests: [],
+    threads: [],
+    notificationReadByUser: {},
+    notificationDismissedByUser: {},
+  };
+}
+
+/** Подменяет состояние целиком (сервер: загрузка с диска). */
+export function replaceDb(state: MockDbState): void {
+  db = state;
+}
