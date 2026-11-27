@@ -9,3 +9,8 @@ coverage/
 
 # Данные локального сервера
 data/
+
+# Развёртывание: сертификаты, копии и .env остаются только на сервере
+deploy/certs/*
+!deploy/certs/.gitkeep
+deploy/backups/

@@ -10,7 +10,12 @@ COPY apps/lkout/package.json apps/lkout/package-lock.json ./
 RUN npm ci
 COPY packages /repo/packages
 COPY apps/lkout ./
-RUN npm run build
+# Снимок каталога подбора в git не хранится (packages/selection/data) —
+# его собирают из исходников каталога LKIN. Они нужны только на этом этапе.
+COPY apps/lkin/catalog /repo/apps/lkin/catalog
+RUN mkdir -p ../../packages/selection/data \
+ && npx tsx ../../packages/selection/scripts/build-snapshot.ts \
+ && npm run build
 
 # ---- рабочий образ ----
 FROM ${NODE_IMAGE}

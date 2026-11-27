@@ -4,10 +4,6 @@ ARG NODE_IMAGE=node:22-bookworm-slim
 
 # ---- сборка ----
 FROM ${NODE_IMAGE} AS build
-# Инструменты на случай, если для машинного модуля нет готовой сборки.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 make g++ ca-certificates openssl \
- && rm -rf /var/lib/apt/lists/*
 WORKDIR /repo/apps/lkin
 COPY apps/lkin/package.json apps/lkin/package-lock.json ./
 COPY apps/lkin/vendor ./vendor
@@ -21,9 +17,6 @@ RUN npm prune --omit=dev
 
 # ---- рабочий образ ----
 FROM ${NODE_IMAGE}
-RUN apt-get update \
- && apt-get install -y --no-install-recommends openssl ca-certificates \
- && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     PORT=3100 \
     LKIN_DATA_DIR=/data
