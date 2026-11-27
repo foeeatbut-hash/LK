@@ -1,7 +1,7 @@
 import React from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Grid2X2, List } from 'lucide-react';
-import { fileRefHref, windowsFilesRequest, type WindowsFileEntry, type WindowsFileRef, type WindowsShellMenu, type WindowsShellMenuItem, type WindowsOpenWithHandler } from '../../lib/windowsFiles';
+import { fileRefHref, isServerExplorer, windowsFilesRequest, type WindowsFileEntry, type WindowsFileRef, type WindowsShellMenu, type WindowsShellMenuItem, type WindowsOpenWithHandler } from '../../lib/windowsFiles';
 import { useStore } from '../../store/store';
 import { useToastStore } from '../../store/toastStore';
 import { usePlacesStore } from '../../store/placesStore';
@@ -188,7 +188,7 @@ export default function WindowsExplorer() {
     return () => element?.removeEventListener('wheel', wheel);
   }, [view, setView]);
   const up = () => { const parent = parentPlace(place); if (parent) go(parent); };
-  const panel = useCreatePanel({ parent: canWrite ? ref : null, windows: !ref?.draftId, where: 'в Windows', inline: true, onCreated: async (outcome) => { if (isCreated(outcome)) wanted.current = outcome.name; await folder.reload(); } });
+  const panel = useCreatePanel({ parent: canWrite ? ref : null, windows: !ref?.draftId, where: isServerExplorer() ? 'на сервере' : 'в Windows', inline: true, onCreated: async (outcome) => { if (isCreated(outcome)) wanted.current = outcome.name; await folder.reload(); } });
   const askRename = () => { if (single) setRename({ entry: single, rootId, name: single.name }); };
   const renameBusy = React.useRef(false);
   const commitRename = async () => {

@@ -1,9 +1,9 @@
 import React from 'react';
 import { WindowDialog } from '../ui/WindowDialog';
-import { FileSpreadsheet, FileText, FileArchive, Folder, FolderPlus } from 'lucide-react';
+import { FileSpreadsheet, FileText, FileArchive, Folder, FolderPlus, Upload } from 'lucide-react';
 import ContextMenu, { type MenuItem } from '../ContextMenu';
 import { useToastStore } from '../../store/toastStore';
-import { windowsFilesRequest, type WindowsFileRef } from '../../lib/windowsFiles';
+import { bytesToBase64, isServerExplorer, windowsFilesRequest, type WindowsFileRef } from '../../lib/windowsFiles';
 import {
   CREATE_KINDS, DEFAULT_NAME, createEntry, createHint, createTitle, createdMessage, isCreated, validateName,
   type BridgeRequest, type CreateKind, type CreateOutcome, type CreatePlace,
@@ -28,10 +28,14 @@ const kindItems = (place: CreatePlace, pick: (place: CreatePlace, kind: CreateKi
   CREATE_KINDS.map(({ kind, label }) => ({ label, icon: ICONS[kind], onClick: () => pick(place, kind) }));
 
 /** Места, где можно создавать. В папке-черновике Flux настоящего каталога Windows нет. */
-export const createPlaces = (windows: boolean): CreatePlace[] => (windows ? ['windows', 'flux'] : ['flux']);
+export const createPlaces = (windows: boolean): CreatePlace[] => (isServerExplorer() ? ['windows'] : windows ? ['windows', 'flux'] : ['flux']);
+
+/** На сервере «Создать» — одно место без слов про Windows и Flux; рядом пункт загрузки файла с компьютера */
+const uploadItem = (upload?: () => void): MenuItem[] => (isServerExplorer() && upload ? [{ label: 'Загрузить файл…', icon: <Upload />, onClick: upload }] : []);
 
 /** Два раздела верхнего уровня: «Создать Windows ▸» и «Создать в Flux ▸» — так их видно на столе. */
-export function createSections(pick: (place: CreatePlace, kind: CreateKind) => void, windows = true): MenuItem[] {
+export function createSections(pick: (place: CreatePlace, kind: CreateKind) => void, windows = true, upload?: () => void): MenuItem[] {
+  if (isServerExplorer()) return [...kindItems('windows', pick), ...uploadItem(upload)];
   return createPlaces(windows).map((place) => ({ label: SECTION_LABEL[place], icon: <FolderPlus />, items: kindItems(place, pick) }));
 }
 
@@ -40,8 +44,9 @@ export function createSections(pick: (place: CreatePlace, kind: CreateKind) => v
  * Проводника, где пунктов и без того много. `open` раскрывает его сразу
  * (для Ctrl+Shift+N): на первом разделе, на пункте «Папку».
  */
-export function createMenuItem(pick: (place: CreatePlace, kind: CreateKind) => void, windows = true, open = false): MenuItem {
+export function createMenuItem(pick: (place: CreatePlace, kind: CreateKind) => void, windows = true, open = false, upload?: () => void): MenuItem {
   const places = createPlaces(windows);
+  if (isServerExplorer()) return { label: 'Создать', icon: <FolderPlus />, defaultOpen: open, items: [...kindItems('windows', pick), ...uploadItem(upload)] };
   return {
     label: 'Создать', icon: <FolderPlus />, defaultOpen: open,
     items: places.map((place, index) => ({ label: SHORT_LABEL[place], icon: <FolderPlus />, defaultOpen: open && index === 0, items: kindItems(place, pick) })),
@@ -103,9 +108,25 @@ export function useCreatePanel({ parent, windows = true, where, onCreated, inlin
     } finally { setBusy(false); }
   };
 
+  // Загрузка файла с компьютера в открытую папку сервера: файл читается целиком и уходит одним запросом (предел — 32 МБ)
+  const fileInput = React.useRef<HTMLInputElement>(null);
+  const upload = React.useCallback(() => { if (parent) fileInput.current?.click(); }, [parent]);
+  const onFiles = async (files: FileList | null) => {
+    if (!parent || !files?.length) return;
+    setBusy(true);
+    try {
+      for (const file of Array.from(files)) {
+        if (file.size > 32 * 1024 * 1024) { addToast(`«${file.name}» больше 32 МБ: такой файл пока не загрузить из Проводника.`, 'error'); continue; }
+        const answer = await request({ action: 'createDraft', parent, name: file.name, base64: bytesToBase64(new Uint8Array(await file.arrayBuffer())) });
+        if ('error' in answer) addToast(answer.error.message, 'error'); else addToast(`Загружено: ${file.name}`, 'success');
+      }
+      await onCreated({ ok: true, place: 'windows', kind: 'text', name: files[0].name });
+    } finally { setBusy(false); if (fileInput.current) fileInput.current.value = ''; }
+  };
   const element = <>
+    <input ref={fileInput} type="file" multiple hidden aria-label="Загрузить файл" data-testid="explorer-upload" onChange={(event) => void onFiles(event.target.files)} />
     {creating && !inline && <NameDialog place={creating.place} kind={creating.kind} name={name} setName={setName} inputRef={nameRef} busy={busy} onSubmit={() => void submit()} onCancel={() => setCreating(null)} />}
-    {keyMenu && <ContextMenu x={keyMenu.x} y={keyMenu.y} onClose={() => setKeyMenu(null)} items={[createMenuItem(pick, windows, true)]} />}
+    {keyMenu && <ContextMenu x={keyMenu.x} y={keyMenu.y} onClose={() => setKeyMenu(null)} items={[createMenuItem(pick, windows, true, upload)]} />}
   </>;
 
   return {
@@ -116,8 +137,9 @@ export function useCreatePanel({ parent, windows = true, where, onCreated, inlin
     </div> : null,
     /** Окно имени или меню по клавише открыты: список позади не должен ловить клавиши */
     open: !!creating || !!keyMenu,
-    sections: () => createSections(pick, windows),
-    menuItem: () => createMenuItem(pick, windows),
+    sections: () => createSections(pick, windows, upload),
+    menuItem: () => createMenuItem(pick, windows, false, upload),
+    upload,
     /** Ctrl+Shift+N: та же панель, раскрытая на пункте «Папку» */
     openByKey: (x: number, y: number) => { if (parent) setKeyMenu({ x, y }); },
   };

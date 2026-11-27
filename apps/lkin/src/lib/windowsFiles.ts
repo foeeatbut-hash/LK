@@ -35,6 +35,9 @@ function newCancelId(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
+/** Нет моста к дискам компьютера — Проводник работает с файлами на сервере: черновиков, «Windows» и «Flux» там нет. */
+export const isServerExplorer = (): boolean => typeof window !== 'undefined' && !bridge();
+
 /** Подписчики изменений в браузере: свои действия приходят из ответа сервера, чужие — событием сокета. */
 const browserChangeListeners = new Set<(change: WindowsFilesChanged) => void>();
 const browserSearchListeners = new Set<(event: WindowsSearchEvent) => void>();
