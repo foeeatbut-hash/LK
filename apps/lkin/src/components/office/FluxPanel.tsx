@@ -65,7 +65,7 @@ const failResponse = async (response: Response) => {
 
 /** Выгрузка через Проводник Flux; false — человек передумал, говорить «сохранён» не нужно */
 async function downloadBlob(blob: Blob, name: string): Promise<boolean> {
-  const saved = await saveBlob(name, blob);
+  const saved = await saveBlob(name, blob, { server: true });
   if (!saved.ok && !saved.canceled) throw new Error(saved.error);
   return !saved.canceled;
 }

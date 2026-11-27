@@ -11,6 +11,7 @@ import { VersionConflict, expectedVersionOf, guardedWrite, sendRecordGone, sendG
 import { keepVersion } from '../versionBump.js';
 import { badVersion } from '../equipmentStale.js';
 import { editChangedText } from '../../src/lib/refusalTexts.js';
+import { isExternalDesigner, withoutInternal } from '../explorerNames.js';
 
 // Кто и какой файл видит — server/fileAccess.ts: одно правило и для списка, и
 // для каждого маршрута, что берёт файл по номеру.
@@ -172,6 +173,8 @@ app.get('/api/projects/:projectId/folders', async (req: Request, res: Response) 
         },
       },
     });
+    // Проектировщику «внутреннее» не отдаётся и в этом списке — так же, как в RPC Проводника
+    if (isExternalDesigner(me)) { const keep = new Set(withoutInternal(folders as any[]).map((f: any) => f.id)); folders.splice(0, folders.length, ...folders.filter((f: any) => keep.has(f.id))); }
     const rootFiles = await prisma.fileNode.findMany({
       where: { folderId: null, type: { not: 'CHAT_FILE' }, deletedAt: null, ...scopeWhere },
       ...filesOmit,
@@ -336,6 +339,12 @@ app.get('/api/projects/:projectId/trash', async (req: Request, res: Response) =>
         include: { mainTags: true, additionalTags: true },
       }),
     ]);
+    if (isExternalDesigner((req as any).authUser)) {
+      // В корзине папки лежат вперемешку с удалёнными: внутренними считаются и вложенные в «внутреннее» по номеру
+      const all = await prisma.folder.findMany({ where: { projectId: w.folders.projectId || undefined }, select: { id: true, name: true, parentId: true } });
+      const open = new Set(withoutInternal(all as any[]).map((f: any) => f.id));
+      return res.json({ folders: folders.filter((f: any) => open.has(f.id)), files: files.filter((f: any) => !f.folderId || open.has(f.folderId)) });
+    }
     res.json({ folders, files });
   } catch (err: any) { res.status(500).json({ error: err.message }); }
 });

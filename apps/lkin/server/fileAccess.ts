@@ -27,9 +27,10 @@ import { isPrivilegedUser } from './accessPolicy.js';
  */
 import { canSeeProject, hiddenProjectsOf } from './routes/members.js';
 import { shareAllows, shareOf } from './fileSharing.js';
+import { isExternalDesigner, isInternalFolderName } from './explorerNames.js';
 
 /** Кто действует. Берётся только из сессии (authUser), никогда из запроса */
-export interface Actor { id?: string | null; role?: string | null }
+export interface Actor { id?: string | null; role?: string | null; externalDesigner?: boolean }
 
 export interface FileFacts {
   id?: string;
@@ -126,6 +127,28 @@ async function folderFactsOf(prisma: any, folderId: string | null | undefined): 
   } catch { return null; }
 }
 
+/**
+ * Лежит ли папка внутри «ВЕЗА (внутреннее)» (или сама ею является).
+ * Идёт вверх по родителям: проектировщику закрыта вся ветка, а не одно имя.
+ */
+export async function inInternalFolder(prisma: any, folderId: string | null | undefined): Promise<boolean> {
+  const seen = new Set<string>();
+  let cur = folderId || null;
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    const row = await prisma.folder.findUnique({ where: { id: cur }, select: { name: true, parentId: true } }).catch(() => null);
+    if (!row) return false;
+    if (isInternalFolderName(row.name)) return true;
+    cur = row.parentId || null;
+  }
+  return false;
+}
+
+/** Внешнему проектировщику «внутреннее» не отдаётся ни по списку, ни по номеру, ни в корзине */
+export async function hiddenFromDesigner(prisma: any, user: Actor | null | undefined, folderId: string | null | undefined): Promise<boolean> {
+  return isExternalDesigner(user) && await inInternalFolder(prisma, folderId);
+}
+
 /** Читает ли пользователь файл. `file` — запись или просто номер */
 export async function canReadFile(prisma: any, user: Actor | null | undefined, file: FileFacts | string | null | undefined): Promise<boolean> {
   const f = await factsOf(prisma, file);
@@ -135,6 +158,7 @@ export async function canReadFile(prisma: any, user: Actor | null | undefined, f
     if (share) return !f.folderId && f.type !== 'CHAT_FILE' && shareAllows(share, user.id);
   }
   const folder = await folderFactsOf(prisma, f.folderId);
+  if (await hiddenFromDesigner(prisma, user, f.folderId)) return false;
   const projectVisible = folder?.projectId
     ? await canSeeProject(user.id, folder.projectId, isPrivilegedUser(user))
     : true;
@@ -163,6 +187,7 @@ export async function canAccessFolder(prisma: any, user: Actor | null | undefine
   if (!folderId) return true;
   const folder = await folderFactsOf(prisma, folderId);
   if (!folder) return false;
+  if (await hiddenFromDesigner(prisma, user, folderId)) return false;
   if (!personalVisible(user, await getMainAdminId(prisma), folder.scope, folder.ownerId)) return false;
   return folder.projectId ? canSeeProject(user.id, folder.projectId, isPrivilegedUser(user)) : true;
 }

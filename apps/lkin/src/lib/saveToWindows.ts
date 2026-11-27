@@ -77,12 +77,24 @@ export interface SaveOptions {
   title?: string;
   /** Вызывающий сам говорит о результате */
   quiet?: boolean;
+  /** Рабочий документ: в браузере предлагается папка на сервере (с кнопкой «Скачать на компьютер») */
+  server?: boolean;
 }
 
 /** Положить байты на диск Windows через Проводник Flux */
 export async function saveBytes(name: string, bytes: Uint8Array, dirOrOptions: string | SaveOptions = ''): Promise<SaveResult> {
   const options: SaveOptions = typeof dirOrOptions === 'string' ? { dir: dirOrOptions } : dirOrOptions;
   if (!hasFluxExplorer()) {
+    // Рабочие документы (офис, бланки) в браузере кладутся в папку на сервере: всё хранится там, а не на компьютере
+    // человека; скачать на компьютер можно из того же окна. Остальные выгрузки (списки паролей, журналы) на сервере
+    // копий не оставляют и скачиваются сразу, как и очень большие файлы (тело запроса не вмещает)
+    if (options.server && bytes.byteLength <= MAX_SERVER_SAVE_BYTES) {
+      const picked = await useFluxSaveStore.getState().saveFile({ name, bytes, dir: options.dir, title: options.title, allowDownload: true });
+      if (!picked.download) {
+        if (picked.ok && !options.quiet) { try { useToastStore.getState().addToast(`Сохранено: ${picked.path}`, 'success'); } catch { /* уведомление не должно ронять сохранение */ } }
+        return picked;
+      }
+    }
     const result = downloadInBrowser(name, bytes);
     announce(result, options.quiet);
     return result;

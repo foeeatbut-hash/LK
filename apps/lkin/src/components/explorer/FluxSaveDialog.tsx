@@ -64,7 +64,8 @@ function FluxSaveDialog({ request }: { request: FluxSaveRequest }) {
       const list = await windowsFilesRequest<WindowsRoot[]>({ action: 'roots' });
       if (!alive) return;
       if (list.ok === false) { setError(list.error.message); setReady(true); return; }
-      const available = list.data.filter(item => item.available);
+      // «Каталог ВЕЗА» только для чтения: сохранять в него нельзя, и предлагать его в окне сохранения незачем
+      const available = list.data.filter(item => item.available && !item.readOnly);
       setRoots(available);
       let start: WindowsFileRef | null = null;
       if (file?.dir) {
@@ -168,6 +169,7 @@ function FluxSaveDialog({ request }: { request: FluxSaveRequest }) {
     </>
     : <>
       <span className="mr-auto min-w-0 truncate text-xs text-slate-500" title={where}>{where ? `Папка: ${where}` : ''}</span>
+      {file?.allowDownload && <Btn disabled={busy} onClick={() => close({ ok: true, path: '', canceled: false, error: '', download: true })}>Скачать на компьютер</Btn>}
       <Btn disabled={busy} onClick={cancel}>Отмена</Btn>
       {file
         ? <Btn tone="primary" disabled={busy || !rootId || !name.trim()} onClick={() => void submit()}>Сохранить</Btn>

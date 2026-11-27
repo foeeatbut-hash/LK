@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onWindowsFilesChanged, type WindowsFileRef } from '../../lib/windowsFiles';
+import { isServerExplorer, onWindowsFilesChanged, type WindowsFileRef } from '../../lib/windowsFiles';
 import { listFolders } from './placesApi';
 import { buildRows, expandChain, type Kids } from './navTree';
 import { placeKey, refKey, type Place, type PlaceCatalog } from './places';
@@ -52,6 +52,6 @@ export function useNavTree(current: Place | null, catalog: PlaceCatalog, quick: 
     }
   }), [load]);
 
-  const rows = useMemo(() => buildRows({ catalog, quick, quickSupported, kids, expanded, current }), [catalog, quick, quickSupported, kids, expanded, current]);
+  const rows = useMemo(() => buildRows({ catalog, quick, quickSupported, kids, expanded, current, server: isServerExplorer() }), [catalog, quick, quickSupported, kids, expanded, current]);
   return { rows, expanded, toggle, open, refresh: (ref: WindowsFileRef) => load(refKey(ref), ref, true) };
 }

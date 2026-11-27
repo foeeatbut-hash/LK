@@ -197,6 +197,12 @@ console.log('Панель навигации');
   const tree = buildRows(input({ kids, expanded: new Set(chain.map((step) => step.key)), current: here }));
   eq('открытая папка подсвечена в дереве', tree.filter((row) => row.selected).map((row) => row.label), ['Анна']);
   eq('открытая папка стоит на нужном уровне', tree.filter((row) => row.selected).map((row) => row.depth), [3]);
+  // Проводник на сервере: корни хранилища и «Корзина»; пустых «Этого компьютера» и «Сети» нет
+  const serverCatalog = { roots: [{ id: 'srv-projects', name: 'Проекты', kind: 'documents' as const, available: true }, { id: 'srv-personal', name: 'Мои файлы', kind: 'documents' as const, available: true }, { id: 'srv-shared', name: 'Общие', kind: 'documents' as const, available: true }, { id: 'srv-catalog', name: 'Каталог ВЕЗА', kind: 'documents' as const, available: true, readOnly: true }], volumes: [], cloud: [] };
+  const serverRows = buildRows({ ...input(), catalog: serverCatalog, quick: [], quickSupported: false, server: true });
+  eq('сервер: Главная, четыре корня, Корзина', labels(serverRows), ['Главная', '—', 'Проекты', 'Мои файлы', 'Общие', 'Каталог ВЕЗА', '—', 'Корзина']);
+  eq('сервер: «Этого компьютера» и «Сети» нет', labels(serverRows).some((l) => l === 'Этот компьютер' || l === 'Сеть'), false);
+  eq('сервер: у корней есть стрелка, у корзины нет', serverRows.filter((r) => r.kind === 'row').map((r) => r.expandable), [false, true, true, true, true, false]);
   const flux = tree.find((row) => row.label === 'Только тут');
   eq('папка-черновик помечена и без стрелки', [flux?.flux, flux?.expandable], [true, false]);
   eq('настоящая папка не помечена', tree.find((row) => row.label === 'Users')?.flux, false);

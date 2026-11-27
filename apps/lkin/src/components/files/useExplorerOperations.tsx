@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Btn, Dialog, Empty, Select } from '../ui';
-import { takeWindowsDrop, windowsFilesRequest, type WindowsFileChoice, type WindowsFileEntry, type WindowsFileRef, type WindowsImportResult, type WindowsPublishPlan, type WindowsUndoState } from '../../lib/windowsFiles';
+import { isServerExplorer, takeWindowsDrop, windowsFilesRequest, type WindowsFileChoice, type WindowsFileEntry, type WindowsFileRef, type WindowsImportResult, type WindowsPublishPlan, type WindowsUndoState } from '../../lib/windowsFiles';
 import { useToastStore } from '../../store/toastStore';
 import { copyName, entryRef, getClip, makeClip, setClip, subscribeClip, trashQuestion, type ClipItem } from './fileOps';
 import { clipboardAction, choicesForPlan, planSummary, publishRequestFor } from './explorerOperationLogic';
 import type { BridgeRequest } from './createEntry';
 import { DRAFT_MIME, parseDraftDrag } from '../../lib/draftsActions';
 import { offerDraftDrop } from '../../store/draftsPublishStore';
+import { collectDropped, hasOsFiles } from '../../lib/explorerUploadCore';
+import { useUploadStore } from '../../store/uploadStore';
 
 type Progress = { done: number; total: number; label: string };
 type PublishDialogState = { plan: WindowsPublishPlan; choices: Record<string, WindowsFileChoice>; applyChoice: WindowsFileChoice };
@@ -232,6 +234,11 @@ export function useExplorerOperations({ folder, reload, selected: _selected, roo
     // Черновик из панели «Черновики»: публикация с подтверждением, а не перенос Проводника.
     const draftItems = parseDraftDrag(event.dataTransfer.getData(DRAFT_MIME));
     if (draftItems) { if (parent) offerDraftDrop(draftItems, parent, event.ctrlKey || event.metaKey); return; }
+    // Файлы и папки с компьютера в браузере едут на сервер частями: в окно и на папку, несколько сразу
+    if (isServerExplorer() && hasOsFiles(event.dataTransfer)) {
+      if (parent) void collectDropped(event.dataTransfer).then((set) => useUploadStore.getState().enqueueDropped(set, { rootId: parent.rootId, path: parent.relativePath }));
+      return;
+    }
     if (!parent || busyRef.current) return;
     const encoded = event.dataTransfer.getData('application/x-flux-entries');
     if (encoded) {

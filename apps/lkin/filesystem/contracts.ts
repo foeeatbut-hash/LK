@@ -23,7 +23,7 @@ export type WindowsEquipmentSourceFolderPick =
   | { canceled: true }
   | { canceled: false; folder: WindowsFileRef };
 export type WindowsKnownFolder = 'desktop' | 'documents' | 'downloads' | 'custom';
-export interface WindowsRoot { id: string; name: string; kind: WindowsKnownFolder; available: boolean; network?: boolean }
+export interface WindowsRoot { id: string; name: string; kind: WindowsKnownFolder; available: boolean; network?: boolean; /** Место только для чтения (Каталог ВЕЗА) */ readOnly?: boolean }
 export interface WindowsVolume {
   id: string; name: string; kind: 'fixed' | 'removable' | 'network' | 'optical' | 'ram'; networkPath?: string; size: number | null; free: number | null; root: WindowsRoot;
   // Мост заполняет три поля ниже всегда; необязательны они ради заглушек моста в проверках интерфейса, написанных до них.

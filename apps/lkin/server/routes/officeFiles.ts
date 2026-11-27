@@ -21,7 +21,7 @@
 import express, { type Express, type Request, type Response } from 'express';
 import { createHash, randomUUID } from 'node:crypto';
 import { getPrisma, sendError } from '../context.js';
-import { ensureTables as ensureDbTables } from '../ddl.js';
+import { ensureVersionTable, saveVersionBefore, trimVersions } from '../fileVersions.js';
 import { FILE_NOT_FOUND, FOLDER_NOT_FOUND, canAccessFolder, canReadFile, canWriteFile } from '../fileAccess.js';
 import { fileBytes } from './fileChunks.js';
 import { collabShared } from '../officeCollab.js';
@@ -53,39 +53,10 @@ export async function isCollaborativeFile(file: { id: string; scope?: string | n
   return !!share && share.state === 'READY' && share.audience !== 'NONE';
 }
 
-/** Сколько прежних версий файла держим для отката */
-const KEEP = 20;
 /** Предел одного сохранения: больше редактор документов не открывает */
 const LIMIT = '256mb';
 
 const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
-
-async function ensureVersionTable(): Promise<string> {
-  const prisma = getPrisma();
-  try { return await oncePerDatabase(prisma, 'office-file-versions', async () => {
-  try {
-    await (prisma as any).fileVersion.count();
-    return '';
-  } catch (_) {
-    const why = await ensureDbTables(prisma, [{
-      table: 'FileVersion',
-      cols: [
-        { name: 'id', kind: 'text', pk: true },
-        { name: 'fileId', kind: 'text', notNull: true, def: '', indexed: true },
-        { name: 'version', kind: 'int', notNull: true, def: 0 },
-        { name: 'size', kind: 'int', notNull: true, def: 0 },
-        { name: 'sha256', kind: 'text', notNull: true, def: '' },
-        { name: 'data', kind: 'blob' },
-        { name: 'createdById', kind: 'text' },
-        { name: 'createdAt', kind: 'time', notNull: true, def: 'now' },
-      ],
-      indexes: [{ name: 'FileVersion_file_version_idx', cols: ['fileId', 'version'] }],
-    }]);
-    if (why) throw Error(why);
-    return '';
-  }
-  }); } catch (err: any) { return err?.message || String(err); }
-}
 
 /**
  * Запись файла целиком — одно ядро для всех редакторов: Документ шлёт байты
@@ -189,17 +160,7 @@ export async function writeOfficeFile(a: {
     if (!claimed.count) return null;
     // Выпуск и запись захватывают одну строку: начатая раньше запись не обходит заморозку.
     if (await isIssuedOfficeFile(tx, fileId)) throw immutableOfficeFileError();
-    const last = await tx.fileVersion.findFirst({
-      where: { fileId }, orderBy: { version: 'desc' }, select: { version: true, createdAt: true },
-    });
-    const version = (last?.version ?? 0) + 1;
-    const keepVersion = !autosave || !last || Date.now() - new Date(last.createdAt).getTime() >= AUTOSAVE_VERSION_MS;
-    if (keepVersion) await tx.fileVersion.create({
-      data: {
-        id: randomUUID(), fileId, version, size: before.length, sha256: beforeSha,
-        data: before, createdById: user.id,
-      },
-    });
+    const kept = await saveVersionBefore(tx, { fileId, before, beforeSha, userId: user.id, autosave, autosaveMs: AUTOSAVE_VERSION_MS });
     await tx.fileChunk.deleteMany({ where: { fileId } });
     for (let i = 0, idx = 0; i < body.length; i += step, idx++) {
       await tx.fileChunk.create({ data: { fileId, idx, data: body.subarray(i, i + step) } });
@@ -208,7 +169,7 @@ export async function writeOfficeFile(a: {
       where: { id: fileId },
       data: { size: body.length, content: null, updatedById: user.id, updatedAt: stamp },
     });
-    return { version: keepVersion ? version : last?.version ?? 0 };
+    return { version: kept.version };
   }, a.shareEpoch ?? (shareAtStart ? Number(shareAtStart.epoch) : undefined)); } catch (err) { if (err instanceof ShareDenied) return reply(403, { error: err.message, accessRevoked: true }); throw err; }
   if (saved?.pendingSharedEdits) return reply(409, { error: 'В общей версии есть несохранённые правки сотрудников. Дождитесь сохранения; исходник не перезаписан.', pendingSharedEdits: true });
   if (!saved) {
@@ -220,11 +181,7 @@ export async function writeOfficeFile(a: {
     });
   }
 
-  // Старше KEEP — прочь; это только откат, а не история проекта
-  const old = await (prisma as any).fileVersion.findMany({
-    where: { fileId }, orderBy: { version: 'desc' }, skip: KEEP, select: { id: true },
-  });
-  if (old.length) await (prisma as any).fileVersion.deleteMany({ where: { id: { in: old.map((o: any) => o.id) } } });
+  await trimVersions(prisma, fileId);
   // Сеанс общий для всех серверов: сбрасывается в базе, а не в памяти этого
   if (a.fluxPartOnly) {
     // Содержимое для окон то же: сеанс жив, но «что записано последним» теперь новое

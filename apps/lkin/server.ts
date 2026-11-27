@@ -82,6 +82,10 @@ import { registerImportDictRoutes } from './server/routes/importDict.js';
 import { registerEquipmentDraftRoutes } from './server/routes/equipmentDraft.js';
 import { registerExplorerRoutes } from './server/routes/explorer.js';
 import { registerExplorerRpcRoutes } from './server/routes/explorerRpc.js';
+import { registerExplorerUploadRoutes } from './server/routes/explorerUpload.js';
+import { registerExplorerDownloadRoutes } from './server/routes/explorerDownload.js';
+import { registerExplorerSettingsRoutes } from './server/routes/explorerSettings.js';
+import { ensureAllProjectFolders, purgeExpiredTrash } from './server/projectFolders.js';
 import { registerModuleAttachRoutes } from './server/routes/moduleAttach.js';
 import { registerProjectFolderBindingRoutes } from './server/routes/projectFolderBindings.js';
 import { registerFileSharingRoutes } from './server/routes/fileSharing.js';
@@ -970,7 +974,15 @@ registerNotificationRoutes(app);
 // Проводник (папки, файлы, корзина) вынесен в server/routes/explorer.ts
 registerExplorerRoutes(app, { can: userCan });
 // Проводник на серверном хранилище: запросы моста WindowsFilesRequest в браузере идут сюда
-registerExplorerRpcRoutes(app, { can: userCan, chunkBytes: limits.chunkBytes });
+const explorerDeps = {
+  can: userCan, chunkBytes: limits.chunkBytes,
+  // Документы каталога лежат в собранной раздаче, а при запуске из исходников — в public
+  catalogDocsDirs: () => [path.join(distDirectory(__dirname), 'catalog-documents'), path.join(process.cwd(), 'public', 'catalog-documents')],
+};
+registerExplorerRpcRoutes(app, explorerDeps);
+registerExplorerUploadRoutes(app, explorerDeps); // загрузка частями с докачкой
+registerExplorerDownloadRoutes(app, explorerDeps); // скачивание файла, архив zip, показ в окне
+registerExplorerSettingsRoutes(app); // шаблон папки проекта и предел загрузки
 // Прикрепление результата программы к проекту (flux.attach): файл в папку проекта «Результаты программ»
 registerModuleAttachRoutes(app, { can: userCan });
 registerProjectFolderBindingRoutes(app, { mayManage: req => mayFeature(req, 'project.manage') });
@@ -1176,6 +1188,17 @@ async function startServer() {
   setTimeout(sweepChatFiles, 5 * 60 * 1000).unref();
   setInterval(sweepChatFiles, 6 * 60 * 60 * 1000).unref();
   startOpReceiptCleanup(() => prisma, logInit);
+  // Папки проектов: у проектов без папки по шаблону она заводится при старте; корзина — по сроку
+  const tendExplorer = () => {
+    ensureAllProjectFolders(prisma)
+      .then((r) => { if (r.folders) logInit(`[Проводник] заведены папки проектов: ${r.folders} в ${r.projects} проектах`); })
+      .catch((e) => logInit(`[Проводник] папки проектов не заведены: ${e?.message || e}`));
+    purgeExpiredTrash(prisma)
+      .then((r) => { if (r.folders || r.files) logInit(`[Проводник] корзина очищена по сроку: папок ${r.folders}, файлов ${r.files}`); })
+      .catch((e) => logInit(`[Проводник] очистка корзины не удалась: ${e?.message || e}`));
+  };
+  tendExplorer();
+  setInterval(tendExplorer, 6 * 60 * 60 * 1000).unref();
 
   httpServer.listen(PORT, listenHost(), () => {
     logInit(`[Server listener started] Express backend server successfully running on port ${PORT}`);

@@ -98,7 +98,7 @@ export default function IssuePanel({ catalog, list, items, canIssue, onUpdateLis
       const bytes = await gridsToXlsx(grids());
       if (to === 'disk') {
         // Куда легло, говорит сама выгрузка
-        reportSaveError(await saveBytes(`${fileBase}.xlsx`, bytes), 'Не сохранилось');
+        reportSaveError(await saveBytes(`${fileBase}.xlsx`, bytes, { server: true }), 'Не сохранилось');
       } else {
         const made = await bytesToExplorer(`${fileBase}.xlsx`, bytes, 'XLSX', issue.rev);
         addToast(`Бланк положен в Проводник: ${made.name}`, 'success');
@@ -152,7 +152,7 @@ export default function IssuePanel({ catalog, list, items, canIssue, onUpdateLis
       const itRepeat = itTpl.sheets.find((x) => x.repeat !== 'none')?.repeat || 'family';
       const d = buildBlankData({ catalog, header: snap.header, items: snap.items, orderNos: snap.orderNos || orderNos, issue: it, revisions: issues.filter((x) => x.createdAt <= it.createdAt) }, itRepeat);
       const bytes = await gridsToXlsx(renderBlank(itTpl, d, (snap.lang as BlankLang) || lang));
-      reportSaveError(await saveBytes(`${it.snapshot.header.docNo || list.name}_${it.rev}.xlsx`, bytes));
+      reportSaveError(await saveBytes(`${it.snapshot.header.docNo || list.name}_${it.rev}.xlsx`, bytes, { server: true }));
     } catch (e: any) { addToast(e?.message || 'Не собралось', 'error'); } finally { setBusy(''); }
   };
 

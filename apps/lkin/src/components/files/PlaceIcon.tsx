@@ -17,6 +17,7 @@ export default function PlaceIcon({ kind, fileRef, size = ICON_SIZE.row, flux = 
   const draft = flux || !!fileRef?.draftId;
   if (kind === 'home') return <HomeAppIcon size={size} className={className} />;
   if (kind === 'computer') return <FileIcon kind="this-pc" size={size} className={className} />;
+  if (kind === 'recycle') return <FileIcon kind="bin" size={size} className={className} />;
   if (kind === 'network') return <FileIcon kind="network" size={size} className={className} />;
   return <IconBadges size={size} flux={draft}><FileIcon kind={glyph ?? 'folder'} size={size} className={className} /></IconBadges>;
 }

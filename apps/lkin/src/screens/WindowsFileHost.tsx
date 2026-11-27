@@ -156,7 +156,7 @@ function WindowsFileSession({ initial }: { initial: WindowsFileRef | null }) {
     </div>
     {error && <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-700 dark:bg-rose-950 dark:text-rose-300"><span className="mr-auto">{error}</span>{file && !nativeApp && !decodeError && face === 'plain' && <button disabled={acting || saving} className="fx-btn fx-btn-sm" onClick={() => void runAction(() => copy(encodePlainText(text, file)))}>Сохранить мою копию</button>}</div>}
     {!file ? <div className="p-6 text-sm text-slate-500 dark:text-slate-400">Открытие файла…</div> : (document || nativeApp) && onServer ?
-      <div className="p-6 text-sm text-slate-500 dark:text-slate-400">Редакторы документов компьютера в браузере недоступны. Файл можно скачать кнопкой выше.</div> : document || nativeApp ?
+      (nativeApp === 'pdf' ? <PdfFrame file={file} /> : <div className="p-6 text-sm text-slate-500 dark:text-slate-400">Этот файл здесь не открывается. Его можно скачать кнопкой выше.</div>) : document || nativeApp ?
       <LocalOfficeEditor key={`${file.fileId}:${generation}`} app={nativeApp || 'docs'} file={file} fileRef={ref.current!} load={load} write={write} copy={copy} saveHandle={saveEditor} /> :
       face === 'plain' && !decodeError ? <textarea aria-label="Текст файла Windows" value={text} onChange={e => { textCurrent.current = e.target.value; setText(e.target.value); setDirty(true); }} spellCheck={false} className="min-h-0 flex-1 resize-none bg-white p-4 font-mono text-sm text-slate-800 outline-none dark:bg-slate-900 dark:text-slate-100" /> :
       <LocalImage file={file} />}
@@ -167,6 +167,16 @@ function encodePlainText(text: string, file: WindowsFileContent | null): Uint8Ar
   const old = file ? new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes(file.base64)) : '';
   const next = old.includes('\r\n') ? text.replace(/\r?\n/g, '\r\n') : text;
   return new TextEncoder().encode((file?.base64.startsWith('77u/') ? '\ufeff' : '') + next);
+}
+
+/** PDF с сервера: встроенный просмотрщик браузера над blob:-ссылкой, без отдельной программы */
+function PdfFrame({ file }: { file: WindowsFileContent }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    const next = URL.createObjectURL(new Blob([base64ToBytes(file.base64).slice().buffer as ArrayBuffer], { type: 'application/pdf' }));
+    setUrl(next); return () => URL.revokeObjectURL(next);
+  }, [file]);
+  return url ? <object aria-label={file.name} data={url} type="application/pdf" className="min-h-0 w-full flex-1"><p className="p-6 text-sm text-slate-500">Браузер не показывает PDF здесь. Файл можно скачать кнопкой выше.</p></object> : null;
 }
 
 function LocalImage({ file }: { file: WindowsFileContent }) {

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Btn, Empty } from '../ui';
-import { windowsFilesRequest, type WindowsFileRef, type WindowsRecycleBin, type WindowsRecycleItem } from '../../lib/windowsFiles';
+import { isServerExplorer, windowsFilesRequest, type WindowsFileRef, type WindowsRecycleBin, type WindowsRecycleItem } from '../../lib/windowsFiles';
 import { restoreTrashedDraft } from './fileOps';
 import type { BridgeRequest } from './createEntry';
 import FileBadge from '../ui/FileBadge';
@@ -88,12 +88,12 @@ export default function RecyclePane({ onChanged, request = windowsFilesRequest }
   };
 
   return <section aria-label="Корзины файлов" className="space-y-5">
-    <header className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Корзина</h2><div className="flex gap-2"><Btn onClick={() => void load()} disabled={loading || busy}>Обновить</Btn>{bin.supported && <Btn tone="danger" onClick={() => { if (window.confirm('Безвозвратно очистить корзину Windows?')) void perform('recycleBinEmpty'); }} disabled={busy || !bin.items.length}>Очистить корзину Windows</Btn>}</div></header>
+    <header className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Корзина</h2><div className="flex gap-2"><Btn onClick={() => void load()} disabled={loading || busy}>Обновить</Btn>{bin.supported && <Btn tone="danger" onClick={() => { if (window.confirm(isServerExplorer() ? 'Безвозвратно очистить корзину? Файлы старше 30 дней и так удаляются сами.' : 'Безвозвратно очистить корзину Windows?')) void perform('recycleBinEmpty'); }} disabled={busy || !bin.items.length}>Очистить корзину Windows</Btn>}</div></header>
     {error && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error}</p>}
     <section aria-labelledby="windows-recycle-title" className="space-y-2">
-      <div className="flex items-center justify-between gap-2"><h3 id="windows-recycle-title" className="font-medium">Корзина Windows</h3><div className="flex gap-2"><Btn onClick={() => void perform('recycleBinRestore', selected)} disabled={busy || !selected.length}>Восстановить выбранное</Btn><Btn tone="danger" onClick={() => { if (window.confirm(`Безвозвратно удалить выбранные объекты (${selected.length})?`)) void perform('recycleBinPurge', selected); }} disabled={busy || !selected.length}>Удалить безвозвратно</Btn></div></div>
+      <div className="flex items-center justify-between gap-2"><h3 id="windows-recycle-title" className="font-medium">{isServerExplorer() ? 'Корзина (хранится 30 дней)' : 'Корзина Windows'}</h3><div className="flex gap-2"><Btn onClick={() => void perform('recycleBinRestore', selected)} disabled={busy || !selected.length}>Восстановить выбранное</Btn><Btn tone="danger" onClick={() => { if (window.confirm(`Безвозвратно удалить выбранные объекты (${selected.length})?`)) void perform('recycleBinPurge', selected); }} disabled={busy || !selected.length}>Удалить безвозвратно</Btn></div></div>
       {!bin.supported ? <div className="rounded border p-3"><p>{bin.message || 'Список корзины Windows недоступен.'}</p>{bin.fallback === 'openRecycleBin' && <Btn className="mt-2" onClick={() => void openWindowsBin()}>Открыть корзину Windows</Btn>}</div>
-        : bin.items.length === 0 ? <Empty title="Корзина Windows пуста" /> : <ul className="divide-y rounded border">{bin.items.map((item) => <li key={item.id} className="flex items-center gap-3 p-2">
+        : bin.items.length === 0 ? <Empty title={isServerExplorer() ? 'Корзина пуста' : 'Корзина Windows пуста'} /> : <ul className="divide-y rounded border">{bin.items.map((item) => <li key={item.id} className="flex items-center gap-3 p-2">
           <input type="checkbox" checked={selected.includes(item.id)} onChange={() => toggle(item)} aria-label={`Выбрать ${item.name}`} />
           {item.kind === 'directory' ? <FileIcon kind="folder" size={ICON_SIZE.row} /> : <FileBadge file={item.name} size={ICON_SIZE.row} />}
           <span className="min-w-0 flex-1"><span className="block truncate">{item.name}</span><small className="text-slate-500">{item.location}{item.deletedAt ? ` · ${new Date(item.deletedAt).toLocaleString()}` : ''}</small></span>

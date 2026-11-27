@@ -88,7 +88,9 @@ export async function trashEntries(request: BridgeRequest, rootId: string, entri
 
 /** Вопрос перед удалением: по слову «черновик» человек понимает, что вернуть Windows не поможет. */
 export function trashQuestion(entries: WindowsFileEntry[]): string {
-  if (entries.length === 1) return `Переместить «${entries[0].name}» в корзину Windows?`;
+  // Файлы сервера уходят в корзину Проводника (30 дней), а не Windows
+  const server = typeof window !== 'undefined' && !(window as any).electron?.windowsFiles;
+  if (entries.length === 1) return server ? `Переместить «${entries[0].name}» в корзину? Она хранится 30 дней.` : `Переместить «${entries[0].name}» в корзину Windows?`;
   const drafts = entries.filter((entry) => entry.draftId).length;
   if (drafts === entries.length) return `Удалить черновики Flux (${entries.length})?`;
   return `Переместить объекты (${entries.length}) в корзину?${drafts ? ` Из них черновиков Flux: ${drafts}.` : ''}`;
