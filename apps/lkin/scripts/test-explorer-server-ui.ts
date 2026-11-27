@@ -43,7 +43,7 @@ async function main() {
     await page.getByRole('button', { name: 'Создать владельца' }).click();
     await page.waitForTimeout(2500);
     await shot('01-desktop');
-    await page.goto(`${base}/explorer?root=srv-shared&path=`);
+    await page.mouse.click(220, 827); // значок «Проводник» на панели задач
     await page.waitForTimeout(2500);
     await shot('02-explorer-shared');
     const body = await page.textContent('body');
