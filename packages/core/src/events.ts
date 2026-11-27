@@ -26,6 +26,8 @@ export const EVENT_TYPES = [
   'message.sent',
   'sla.warning',
   'sla.overdue',
+  // Настройки кабинета проектировщика (link-programs.md, раздел 5): кто и было → стало. Видны только ВЕЗА.
+  'settings.changed',
   // Файлы проекта (integration.md, раздел 6): видны обеим сторонам.
   'file.added',
   'file.changed',

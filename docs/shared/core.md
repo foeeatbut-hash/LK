@@ -5,6 +5,9 @@ DOM, базы, сети и часов — время приходит аргум
 же входных данных ответ один. Зачем нужно и как делится работа —
 [`work-split.md`](work-split.md); связь сторон — [`integration.md`](integration.md).
 
+Программы подбора лежат в соседнем пакете [`packages/selection`](selection.md)
+(`@veza/selection`) и тоже подключаются алиасом.
+
 **Правило:** ядро в задачах доработки не меняется. Нужно другое поведение —
 вопрос в карточке задачи ([`../tasks/README.md`](../tasks/README.md)).
 
@@ -17,7 +20,9 @@ DOM, базы, сети и часов — время приходит аргум
 | `src/status/position.ts` | Статусы проверки позиции; `corrected` требует разницу и причину, `rejected` — причину и «что делать»; привязка к версии результата и хэшу требования; `markStaleIfChanged` |
 | `src/sla.ts` | Рабочее окно 8:00–17:00 МСК, календарь аргументом, `addWorkingMs`, `evaluateSla` (этапы «принять» и «результат», пауза на `waiting_designer`, полоса `green`/`yellow`/`red`), `plannedDeadlines`, `toZone` (пояс проектировщика через `Intl`) |
 | `src/verification.ts` | `decideVerification`: режимы `full`/`risk`, список «проверять всегда», запрещённые автоматике признаки, первые N заявок клиента, детерминированная выборка; ответ — решение и причины |
-| `src/limits.ts` | `canSubmitRequest` (3 активные заявки), `canAddPositions` (10 позиций); оба значения настраиваются |
+| `src/limits.ts` | `canSubmitRequest` (3 активные заявки), `canAddPositions` (10 позиций); два режима — `designer` (активные заявки и позиции в заявке) и `organization` (позиции в работе на организацию): `LimitSettings`, `checkSubmit`, `checkAddPositions` |
+| `src/settings.ts` | `PortalSettings` («Кабинет проектировщика», раздел 5 `link-programs.md`) со значениями по умолчанию, `validateSettings`, `diffSettings` для события `settings.changed`, `freezeSettingsForRequest` (снимок для заявки), переходы настроек в конфигурации правил (`verificationConfigFromSettings`, `decideVerificationFor`, `slaConfigFromSettings`, `calendarFromSettings`, `limitSettingsFrom`) |
+| `src/permissions.ts` | Права сотрудников ВЕЗА в LKIN (раздел 6), должности по умолчанию, `hasPermission`, `transitionRoleFor` |
 | `src/events.ts` | Типы событий, видимость `all`/`veza_only`/`author_only`, `visibleTo`, `stripInternal`, `eventForViewer` |
 | `src/contracts.ts` | Обмен LKOUT ↔ LKIN: `StorageRequest`/`StorageResponse`, шаблон папки проекта, `designerMayAccess` |
 
@@ -42,7 +47,8 @@ npm run lint       # tsc --noEmit (strict, без DOM)
    ```json
    "paths": { "@/*": ["./*"], "@veza/core": ["../../packages/core/src/index.ts"] }
    ```
-   (в TypeScript 7 `baseUrl` убран, пути считаются от `tsconfig.json`).
+   (в TypeScript 7 `baseUrl` убран, пути считаются от `tsconfig.json`). Пакету
+   `@veza/selection` нужен ещё `"resolveJsonModule": true`: снимок каталога — JSON.
 2. Vite — `vite.config.ts`, рядом с алиасом `@`:
    ```ts
    '@veza/core': path.resolve(__dirname, '../../packages/core/src/index.ts'),
@@ -68,9 +74,31 @@ npm run lint       # tsc --noEmit (strict, без DOM)
   `file.added|changed|removed` (раздел 6).
 - **«Активная» заявка** для лимита — всё, кроме черновика, `approved` и
   `closed`.
-- **Лимиты.** В задаче: 3 активные заявки на проектировщика и 10 позиций в
-  заявке. В decisions.md (Р1, ред. 2) лимит — по позициям в работе на
-  организацию. Ядро реализует первое, как в задаче; вопрос владельцу.
+- **Лимиты.** Вопрос закрыт решением владельца (27.11.2026): режимов два,
+  переключаются настройкой. `designer` — 3 активные заявки на проектировщика и
+  10 позиций в заявке; `organization` — 30 позиций в работе на организацию
+  (заявки и позиции в заявке в этом режиме не ограничены). По умолчанию
+  `designer`. «В работе» — позиции заявок в активных статусах, без позиций
+  заявки, с которой работаем: нагрузку считает вызывающий.
+- **Настройки.** Хозяин — сервер LKOUT, меняет только LKIN. Ядро проверяет
+  форму: `validateSettings` принимает и частичный набор (пропущенное — по
+  умолчанию), а неверное значение — ошибка с путём к полю, молча не подставляется.
+  Доля выборки хранится дробью (0,1), а не процентами. Внутренняя папка ВЕЗА
+  в шаблоне обязательна и определяется по имени. Дни окна — пн–пт, их ядро
+  не настраивает (`sla.ts` считает выходные само); праздники и переносы —
+  список дат, который ведёт LKIN.
+- **Снимок для заявки.** `freezeSettingsForRequest` — глубокая замороженная
+  копия с отпечатком. Политика проверки, лимиты и сроки заявки читаются через
+  `verificationConfigFromSettings`/`limitSettingsFrom`/`slaConfigFromSettings`
+  от снимка, поэтому изменение настроек действует только на новые заявки.
+- **Событие `settings.changed`** добавлено в `EVENT_TYPES`; тело — список
+  `SettingsChange` из `diffSettings`, «кто» — актор события. Видимость
+  `veza_only`.
+- **Порог крупной установки** больше не константа: `largeUnitAirflowM3h` в
+  настройках (20 000 м³/ч по умолчанию) и в `VerificationConfig`.
+- **Права.** Шесть прав и четыре должности из раздела 6; роль для переходов
+  выводится по правам (`transitionRoleFor`): есть `requests.coordinate` —
+  `coordinator`, иначе `requests.work` — `engineer`.
 - **Срок.** Рабочий день = окно 8:00–17:00, 9 часов без обеда; «2 рабочих дня» =
   18 рабочих часов. Этап 1 идёт, пока заявка `submitted`; этап 2 — пока
   `accepted`. В `draft` и `pending_confirmation` часы не идут. После
@@ -82,7 +110,7 @@ npm run lint       # tsc --noEmit (strict, без DOM)
 - **Проверка.** В список «всегда» по умолчанию входят подпор, нестандарт,
   крупная установка, оценочные данные, замечания автопроверки; дымоудаление,
   огнестойкость, Ex и море — отдельно как запрещённые автоматике (выключить
-  настройкой нельзя). Порог крупной установки — 20 000 м³/ч (взят условно).
+  настройкой нельзя). Порог крупной установки — 20 000 м³/ч по умолчанию (взят условно), дальше — из настроек.
   Первая причина `new_client` — когда порядковый номер заявки клиента ≤ N.
   Режим по умолчанию `full` (как в decisions.md на время пилота).
 - **Выборка.** Доля от FNV-1a строки `ID + соль`; соль по умолчанию `veza`.
