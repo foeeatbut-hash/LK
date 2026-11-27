@@ -195,6 +195,7 @@ async function main() {
     };
     const z1 = await zipTo([{ rootId: P, relativePath: 'Н-1 Насосная' }], ME, 'проект.zip');
     check('билет: имя архива по папке, число записей', z1.ticket.body.name === 'Н-1 Насосная.zip' && z1.ticket.body.entries > 10, z1.ticket.body);
+    check('имя архива в заголовке: ASCII-запасное и настоящее UTF-8', /^attachment; filename="[^"]+\.zip"; filename\*=UTF-8''%D0%9D-1%20%D0%9D%D0%B0%D1%81%D0%BE%D1%81%D0%BD%D0%B0%D1%8F\.zip$/.test(z1.res!.headers.get('content-disposition') || ''), z1.res!.headers.get('content-disposition'));
     const test1 = execFileSync('unzip', ['-t', z1.file], { encoding: 'utf8' });
     check('unzip -t: архив целый, ошибок нет', /No errors detected/.test(test1) && !/bad CRC|warning|mismatch/i.test(test1), test1.slice(-300));
     const unpack = path.join(root, 'unpacked'); fs.mkdirSync(unpack);

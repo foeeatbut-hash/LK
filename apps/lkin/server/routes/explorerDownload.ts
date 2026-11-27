@@ -41,7 +41,11 @@ function fail(res: Response, err: any) {
   return res.status(500).json({ error: 'Не удалось выполнить скачивание. Повторите позже.', code: 'EIO' });
 }
 
-const contentName = (name: string) => `filename*=UTF-8''${encodeURIComponent(name).replace(/['()]/g, escape)}`;
+/** Имя для заголовка: ASCII-запасное (старые браузеры и прокси) и настоящее в UTF-8 (RFC 5987) */
+const contentName = (name: string) => {
+  const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, '_');
+  return `filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()]/g, escape)}`;
+};
 
 /** Содержимое узла-файла потоком кусков */
 function readerOf(c: Ctx, node: Extract<Node, { t: 'file' | 'cat' }>): () => AsyncIterable<Buffer> {
