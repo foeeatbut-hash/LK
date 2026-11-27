@@ -1,0 +1,98 @@
+# Развёртывание LKIN и LKOUT на сервере ВЕЗА. Запускать из папки deploy/:
+#   ./init.sh && docker compose up -d --build
+# Все настройки — в файле .env (его создаёт init.sh из env.example).
+name: veza
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:17}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-lkin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Запустите ./init.sh — он создаст .env}
+      POSTGRES_DB: ${POSTGRES_DB:-lkin}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  lkin:
+    build:
+      context: ..
+      dockerfile: apps/lkin/Dockerfile
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-bookworm-slim}
+    image: veza-lkin:${VEZA_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      LKIN_DB: postgres
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lkin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lkin}
+      LKIN_DATA_DIR: /data
+      PORT: "3100"
+      # Адрес клиента берётся из заголовков nginx (счёт неудачных входов, cookie Secure).
+      FLUX_TRUST_PROXY: uniquelocal
+      LKIN_OWNER_SETUP_CODE: ${LKIN_OWNER_SETUP_CODE:-}
+      # Понадобится после R01 (связь серверов):
+      LKOUT_SERVICE_URL: ${LKOUT_SERVICE_URL:-http://lkout:3001}
+      SERVICE_KEY: ${SERVICE_KEY:-}
+    volumes:
+      - lkin-data:/data
+    networks: [internal]
+
+  lkout:
+    build:
+      context: ..
+      dockerfile: apps/lkout/Dockerfile
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-bookworm-slim}
+    image: veza-lkout:${VEZA_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      LK_HOST: 0.0.0.0
+      LK_DATA_DIR: /data
+      # Адрес кабинета в ссылках приглашений.
+      LK_PUBLIC_URL: ${LKOUT_PUBLIC_URL:-https://localhost:8443}
+      # Понадобится после R01 (связь серверов):
+      LKIN_SERVICE_URL: ${LKIN_SERVICE_URL:-http://lkin:3100}
+      SERVICE_KEY: ${SERVICE_KEY:-}
+    volumes:
+      - lkout-data:/data
+    networks: [internal]
+
+  nginx:
+    image: ${NGINX_IMAGE:-nginx:1.27}
+    restart: unless-stopped
+    depends_on: [lkin, lkout]
+    ports:
+      - "${LKIN_HTTPS_PORT:-443}:443"     # LKIN по HTTPS (есть сертификат)
+      - "${LKOUT_HTTPS_PORT:-8443}:8443"  # кабинет LKOUT по HTTPS
+      - "${LKIN_HTTP_PORT:-80}:80"        # LKIN по HTTP (сертификата нет)
+      - "${LKOUT_HTTP_PORT:-8080}:8080"   # кабинет по HTTP (сертификата нет)
+    volumes:
+      - ./nginx/templates:/etc/nginx/lk-templates:ro
+      - ./nginx/select-config.sh:/docker-entrypoint.d/05-select-config.sh:ro
+      - ./certs:/etc/nginx/certs:ro
+    networks: [internal, public]
+    healthcheck:
+      test: ["CMD-SHELL", "nginx -t >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  # Общая сеть приложений: после R01 серверы ходят друг к другу по именам lkin и lkout.
+  internal:
+  public:
+
+volumes:
+  pgdata:
+  lkin-data:
+  lkout-data:
