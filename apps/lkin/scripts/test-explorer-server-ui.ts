@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { chromium } from 'playwright';
+import { chromium } from 'playwright-core';
 import { findChrome } from './chromePath';
 
 const PORT = 3911;
@@ -48,8 +48,9 @@ async function main() {
     await shot('02-explorer-shared');
     const body = await page.textContent('body');
     assert.ok(/Общие/.test(body || ''), 'в Проводнике нет корня «Общие»');
-    // Создать папку: Ctrl+Shift+N открывает меню «Создать»
-    await page.keyboard.press('Control+Shift+N');
+    await page.getByText('Общие', { exact: true }).first().dblclick();
+    await page.waitForTimeout(1500);
+    await page.getByRole('button', { name: /Создать/ }).first().click();
     await page.getByText('Папку', { exact: true }).first().click();
     const name = page.getByLabel('Имя').first();
     await name.fill('Тестовая папка');
@@ -60,6 +61,7 @@ async function main() {
     // Загрузить файл прямым выбором в скрытом поле
     await page.getByText('Тестовая папка').first().dblclick();
     await page.waitForTimeout(1500);
+    await shot('03b-inside-folder');
     await page.setInputFiles('[data-testid=explorer-upload]', { name: 'привет.txt', mimeType: 'text/plain', buffer: Buffer.from('Привет, LKIN') });
     await page.waitForTimeout(2000);
     await shot('04-file-uploaded');
