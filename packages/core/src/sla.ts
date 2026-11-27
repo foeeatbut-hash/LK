@@ -251,7 +251,9 @@ export interface ZonedTime {
   diffFromMoscowHours: number;
 }
 
-// Только Intl, без библиотек. Смещение получаем, собирая «местное» время
+// Неизвестный пояс — RangeError от Intl: имя пояса проверяет вызывающий.
+// Хабаровск (+10) в Node отдан поясом Asia/Vladivostok: «Asia/Khabarovsk» там
+// не распознаётся, поэтому имена поясов берём из Intl.supportedValuesOf. Только Intl, без библиотек. Смещение получаем, собирая «местное» время
 // обратно как UTC и сравнивая с исходным моментом: так не нужен список
 // поясов и учитывается переход на летнее время.
 export function toZone(ms: number, zone: string): ZonedTime {
