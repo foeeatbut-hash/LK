@@ -54,5 +54,6 @@
 |---|---|
 | [`lkin-1.4-desktop-storage.md`](lkin-1.4-desktop-storage.md) | не начата |
 | [`lkin-1.6-browser-notifications.md`](lkin-1.6-browser-notifications.md) | не начата |
+| [`lkout-selection-screen.md`](lkout-selection-screen.md) | не начата |
 
 Дальнейшие карточки добавляет руководитель по мере готовности ядра.
