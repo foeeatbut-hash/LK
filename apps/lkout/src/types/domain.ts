@@ -379,6 +379,10 @@ export interface EquipmentPosition {
   moduleName?: string;
   moduleVersion?: string;
   catalogVersion?: string;
+  /** Хэш результата подбора (`@veza/selection`): сменился — позиция устарела. */
+  resultHash?: string;
+  /** Подбор по оценочным данным: такая позиция идёт инженеру. */
+  estimated?: boolean;
   operatingPoint?: SelectionOperatingPoint;
   variants?: SelectionVariantSummary[];
   staleReason?: string;

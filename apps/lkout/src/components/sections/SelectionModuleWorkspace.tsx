@@ -431,7 +431,9 @@ export const SelectionModuleWorkspace: React.FC<SelectionModuleWorkspaceProps> =
                       {moduleResponse.moduleVersion} · кат. {moduleResponse.catalogVersion}
                     </span>
                     <span className="px-1.5 py-0.5 rounded border border-[var(--line-2)] text-[10px] text-[var(--text-2)]">
-                      пример данных — до подключения программ подбора ВЕЗА
+                      {moduleResponse.isExample
+                        ? 'пример данных — до подключения программ подбора ВЕЗА'
+                        : `примерный расчёт по каталогу ВЕЗА, издание ${moduleResponse.catalogEdition}`}
                     </span>
                   </div>
                   <p className="text-[11px] text-[var(--text-2)] mt-0.5">
