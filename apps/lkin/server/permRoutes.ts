@@ -14,6 +14,9 @@ export type PermRule = PermRequirement & {
   /** Правило действует, только если тело запроса ему подходит (иначе поиск идёт дальше по таблице) */
   when?: (body: unknown) => boolean;
 };
+/** Действия RPC Проводника, которые что-то пишут; чтение, поиск, отмена и архив отдельного права не требуют */
+const EXPLORER_WRITE = new Set(['write', 'publish', 'createDraft', 'publishDraft', 'publishDraftTree', 'createDraftFolder', 'mkdir', 'rename', 'move', 'copy', 'recycleBinRestore', 'undo', 'redo']);
+const EXPLORER_DELETE = new Set(['trash', 'permanentDelete', 'recycleBinPurge', 'recycleBinEmpty']);
 export const PERM_ROUTES: PermRule[] = [
   { method: /^(POST|PUT|DELETE|PATCH)$/, path: /^\/api\/projects\/?$|^\/api\/projects\/[^/]+$/,
     perm: 'project.manage', title: 'Управление проектами' },
@@ -38,6 +41,12 @@ export const PERM_ROUTES: PermRule[] = [
   { method: /^POST$/, path: /^\/api\/components\/[^/]+\/resolve-conflict\/?$/,
     perm: 'equipment.manage', title: 'Правка характеристик оборудования' },
   { method: /^POST$/, path: /^\/api\/(files|folders)(?:\/|$)/, perm: 'files.upload', title: 'Загрузка файлов' },
+  // Проводник на сервере: одно окно — одна точка входа, право по действию в теле запроса, как у /api/files и /api/folders
+  { method: /^POST$/, path: /^\/api\/explorer\/rpc\/?$/, perm: 'files.upload', title: 'Загрузка файлов',
+    when: (body) => EXPLORER_WRITE.has(String((body as { action?: unknown } | null | undefined)?.action)) },
+  { method: /^POST$/, path: /^\/api\/explorer\/rpc\/?$/, perm: 'files.delete', title: 'Удаление файлов и папок',
+    when: (body) => EXPLORER_DELETE.has(String((body as { action?: unknown } | null | undefined)?.action)) },
+  { method: /^(POST|PUT)$/, path: /^\/api\/explorer\/upload\/(start|[^/]+\/(chunk|done))\/?$/, perm: 'files.upload', title: 'Загрузка файлов' },
   // Писать обращения и прикладывать к ним файлы — одно право: вложение без
   // обращения никому не нужно, а обращение без вложения бывает часто
   { method: /^(POST|PUT|DELETE)$/, path: /^\/api\/feedback\/(reports|uploads|drafts)/,

@@ -11,6 +11,8 @@ import { ensureSharing, forgetFileShare } from '../fileSharing.js';
 import { expectedVersionOf, guardedWrite, guardedDelete, sendRecordGone, sendGuardRefusal } from '../versionGuard.js';
 import { badVersion } from '../equipmentStale.js';
 import { projectOpenCascade } from '../projectOpenCascade.js';
+import { ensureProjectFolders, moveProjectFolderToTrash } from '../projectFolders.js';
+import { ensureDiskProject, ensureDiskRoot } from '../systemFolders.js';
 import { editChangedText, deleteChangedText } from '../../src/lib/refusalTexts.js';
 
 // Проекты: список с учётом состава, создание, правка и удаление.
@@ -66,6 +68,9 @@ export function registerProjectRoutes(app: Express, deps: ProjectDeps): void {
         status: 'ACTIVE'
       }
     });
+    // Папка проекта в Проводнике («Проекты/<код> <название>») с подпапками по шаблону.
+    // Сбой не отменяет проект: недостающее допишет «довести папки» при следующем старте
+    await ensureProjectFolders(prisma, project.id).catch((e: any) => console.warn('[Проводник] папки проекта не заведены:', e?.message));
     // Новый проект — событие для всей команды: люди должны узнать о нём
     // из программы, а не из разговора в коридоре.
     await notifyAll('ПРОЕКТЫ', `Новый проект: ${project.name}`,
@@ -123,6 +128,8 @@ export function registerProjectRoutes(app: Express, deps: ProjectDeps): void {
       if (doomed?.system) return res.status(400).json({ error: 'Служебный проект удалить нельзя' });
       if (doomed) await ensureSharing(prisma);
       const userId = String((req as any).authUser?.id || '');
+      const diskProjectId = await ensureDiskProject();
+      const diskRootId = (await ensureDiskRoot()).id;
       let removed: Record<string, number> = {};
       const gone = await guardedDelete(prisma, {
         model: 'project', id, expectedVersion,
@@ -133,6 +140,8 @@ export function registerProjectRoutes(app: Express, deps: ProjectDeps): void {
         // Каскад и журналы привязок — в той же транзакции, что и строка проекта (её
         // снимает guardedDelete последней, под версией). Время — как у прежнего удаления
         before: async (db: any) => {
+          // Папка проекта не удаляется, а уходит в корзину общего диска: файлы можно вернуть
+          await moveProjectFolderToTrash(db, id, userId, { projectId: diskProjectId, rootId: diskRootId });
           removed = await deleteProjectData(db, id, forgetFileShare, { keepProjectRow: true });
           await cleanupEquipmentDocumentBindingLedger(db, id);
           await cleanupProjectFolderBindingLedger(db, id);

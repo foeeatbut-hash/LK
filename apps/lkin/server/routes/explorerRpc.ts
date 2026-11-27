@@ -8,9 +8,11 @@
  * одним: что положили через Проводник, видно остальным окнам, и наоборот.
  *
  * Места («корни») сотрудника — серверные папки, а не диски компьютера:
- *   srv-projects  «Проекты»  — проекты, внутри них папки проекта;
- *   srv-shared    «Общие»    — корень общего диска (запись по праву disk.write);
- *   srv-personal  «Личные»   — личный корень сотрудника, чужой его не видит.
+ *   srv-projects  «Проекты»       — по папке на проект («<код> <название>»), внутри папки по шаблону;
+ *   srv-personal  «Мои файлы»     — личный корень сотрудника, чужой его не видит;
+ *   srv-shared    «Общие»         — корень общего диска (запись по праву disk.write);
+ *   srv-catalog   «Каталог ВЕЗА»  — документы и вложения каталога, только чтение.
+ * Корзина — не место, а отдельный вид (recycleBin): 30 дней, потом очистка по сроку.
  * Путь внутри места — имена папок через «/»; номера в путь не попадают,
  * потому что интерфейс показывает путь человеку.
  *
@@ -23,57 +25,77 @@ import { createHash } from 'node:crypto';
 import { broadcast, getPrisma } from '../context.js';
 import { ensureDiskProject, ensureDiskRoot } from '../systemFolders.js';
 import {
-  canAccessFolder, canReadFile, canWriteFile, getMainAdminId, hiddenProjectIds, personalScopeWhere,
+  canAccessFolder, canReadFile, canWriteFile, getMainAdminId, hiddenFromDesigner, hiddenProjectIds, personalScopeWhere,
 } from '../fileAccess.js';
 import { fileBytes } from './fileChunks.js';
 import { ensureOfficeRevisionTable, immutableOfficeFileError, isIssuedOfficeFile } from '../officeRevisions.js';
+import { isArchivedProject, isExternalDesigner, isInternalFolderName, projectFolderName } from '../explorerNames.js';
+import { eraseFile, eraseFolderTree } from '../projectFolders.js';
+import { saveVersionBefore, trimVersions, ensureVersionTable } from '../fileVersions.js';
+import { catalogEntries, catalogRead, CATALOG_SECTIONS, type CatalogEntry } from '../explorerCatalog.js';
+import { moveUndo, rememberUndo, takeUndo, undoStateOf } from '../explorerUndo.js';
 import type { WindowsFileEntry, WindowsFileRef, WindowsFilesRequest, WindowsRoot } from '../../filesystem/contracts.js';
 
 export interface ExplorerRpcDeps {
   can: (user: any, feature: string) => boolean;
   /** Размер куска под предел пакета базы — тот же, что у загрузки кусками */
   chunkBytes: () => Promise<number>;
+  /** Откуда читать документы каталога (public/catalog-documents); без этого в «Каталоге ВЕЗА» только вложения */
+  catalogDocsDirs?: () => string[];
 }
 
 export const PROJECTS_ROOT = 'srv-projects';
 export const SHARED_ROOT = 'srv-shared';
 export const PERSONAL_ROOT = 'srv-personal';
-const ROOTS: WindowsRoot[] = [
+export const CATALOG_ROOT = 'srv-catalog';
+export const ROOTS: WindowsRoot[] = [
   { id: PROJECTS_ROOT, name: 'Проекты', kind: 'documents', available: true },
+  { id: PERSONAL_ROOT, name: 'Мои файлы', kind: 'documents', available: true },
   { id: SHARED_ROOT, name: 'Общие', kind: 'documents', available: true },
-  { id: PERSONAL_ROOT, name: 'Личные', kind: 'documents', available: true },
+  { id: CATALOG_ROOT, name: 'Каталог ВЕЗА', kind: 'documents', available: true, readOnly: true },
 ];
+/** Имя личной папки в базе. Осталось прежним: переименование ради подписи потеряло бы у людей их файлы */
 const PERSONAL_NAME = 'Личные';
 /** Файл, который отдаём одним ответом JSON; больше — потоком через /api/files/:id/raw */
 const MAX_READ_BYTES = 32 * 1024 * 1024;
 const FORBIDDEN_NAME = /[\\/:*?"<>|]/u;
 const DRIVE_PATH = /^\s*"?([a-zA-Z]:([\\/]|$)|\\\\)/u;
-const NO_DISK = 'Диски и папки компьютера в браузере недоступны. Файлы лежат на сервере: «Проекты», «Общие», «Личные».';
+const NO_DISK = 'Диски и папки компьютера в браузере недоступны. Файлы лежат на сервере: «Проекты», «Мои файлы», «Общие».';
 
-class Refusal extends Error {
+export class Refusal extends Error {
   constructor(public code: string, message: string) { super(message); }
 }
 const notFound = (what = 'Папка или файл не найдены') => new Refusal('ENOENT', what);
+export const CATALOG_READONLY = new Refusal('EACCES', 'Каталог ВЕЗА открыт только для чтения. Скопируйте файл в свою папку, если он нужен для работы.');
+const ARCHIVED = new Refusal('EACCES', 'Проект в архиве: его папка открыта только для чтения. Верните проект в работу в программе «Проекты».');
 
-type Row = Record<string, any>;
-interface Ctx {
+export type Row = Record<string, any>;
+export interface Ctx {
   user: any; prisma: any; mainAdminId: string | null; hidden: string[]; diskId: string; deps: ExplorerRpcDeps;
+  /** Внешний проектировщик: «ВЕЗА (внутреннее)» для него не существует ни в списке, ни в поиске, ни по пути */
+  designer: boolean;
+  /** Проекты в архиве: их папки только для чтения */
+  archived: Set<string>;
+  /** Идёт отмена или повтор: само оно в стек отмены не пишется */
+  replaying?: boolean;
   /** Что изменилось: уходит окнам других сотрудников и своему окну */
   changes: Array<{ rootId: string; relativePath: string }>;
 }
 /** Что нашлось по пути. `path` — путь с настоящими именами из базы */
-type Node =
+export type Node =
   | { t: 'top'; rootId: string; path: '' }
   | { t: 'project'; rootId: string; path: string; project: Row }
   | { t: 'folder'; rootId: string; path: string; folder: Row }
-  | { t: 'file'; rootId: string; path: string; file: Row; folder: Row | null };
+  | { t: 'file'; rootId: string; path: string; file: Row; folder: Row | null }
+  /** «Каталог ВЕЗА»: верх (section=null), раздел или файл раздела — не строки базы, а проекция каталога */
+  | { t: 'cat'; rootId: string; path: string; section: 'docs' | 'assets' | null; entry?: CatalogEntry };
 
 const iso = (value: unknown): string => value ? new Date(value as any).toISOString() : '';
-const join = (base: string, name: string) => base ? `${base}/${name}` : name;
-const sameName = (a: string, b: string) => a.localeCompare(b, 'ru', { sensitivity: 'base' }) === 0;
+export const join = (base: string, name: string) => base ? `${base}/${name}` : name;
+export const sameName = (a: string, b: string) => a.localeCompare(b, 'ru', { sensitivity: 'base' }) === 0;
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-function cleanName(raw: unknown): string {
+export function cleanName(raw: unknown): string {
   const name = String(raw ?? '').trim();
   if (!name || name === '.' || name === '..' || name.length > 255 || FORBIDDEN_NAME.test(name)) {
     throw new Refusal('EINVAL', 'Укажите имя без символов \\ / : * ? " < > |');
@@ -85,14 +107,19 @@ const folderEntry = (rootId: string, path: string, row: Row): WindowsFileEntry =
   name: row.name, relativePath: path, storage: 'windows', kind: 'directory', fileId: row.id, size: 0,
   modifiedAt: iso(row.updatedAt), linked: false, rootId,
 });
-const fileEntry = (rootId: string, path: string, row: Row): WindowsFileEntry => ({
+export const fileEntry = (rootId: string, path: string, row: Row): WindowsFileEntry => ({
   name: row.name, relativePath: path, storage: 'windows', kind: 'file', fileId: row.id, size: Number(row.size) || 0,
   modifiedAt: iso(row.updatedAt), createdAt: iso(row.createdAt), linked: false, rootId,
+});
+export const catalogFileEntry = (rootId: string, path: string, e: CatalogEntry): WindowsFileEntry => ({
+  name: e.name, relativePath: path, storage: 'windows', kind: 'file', fileId: `cat:${e.section}:${e.ref}`, size: e.size,
+  modifiedAt: iso(e.modifiedAt), createdAt: iso(e.modifiedAt), linked: false, rootId,
 });
 const entryOf = (node: Node): WindowsFileEntry => {
   if (node.t === 'file') return fileEntry(node.rootId, node.path, node.file);
   if (node.t === 'folder') return folderEntry(node.rootId, node.path, node.folder);
-  if (node.t === 'project') return folderEntry(node.rootId, node.path, { ...node.project, updatedAt: node.project.createdAt });
+  if (node.t === 'project') return folderEntry(node.rootId, node.path, { ...node.project, name: node.project.folderName, updatedAt: node.project.createdAt });
+  if (node.t === 'cat') return node.entry ? catalogFileEntry(node.rootId, node.path, node.entry) : { ...folderEntry(node.rootId, node.path, { id: `cat:${node.section || ''}`, name: node.path.split('/').pop() || '' }), name: node.path.split('/').pop() || ROOTS.find((r) => r.id === node.rootId)?.name || '' };
   return { name: ROOTS.find((r) => r.id === node.rootId)?.name || '', relativePath: '', storage: 'windows', kind: 'directory', fileId: node.rootId, size: 0, modifiedAt: '', linked: false, rootId: node.rootId };
 };
 
@@ -104,34 +131,50 @@ async function ensurePersonalRoot(c: Ctx): Promise<Row> {
   return (await c.prisma.folder.findFirst({ where })) || c.prisma.folder.create({ data: where });
 }
 
-async function visibleProjects(c: Ctx): Promise<Row[]> {
-  return c.prisma.project.findMany({
-    where: { system: false, ...(c.hidden.length ? { id: { notIn: c.hidden } } : {}) }, orderBy: { name: 'asc' },
+/**
+ * Проекты, чьи папки человек видит, с именем папки «<код> <название>».
+ * Переименование проекта меняет это имя само: отдельной записи о папке нет.
+ * Одинаковые имена у двух проектов различаются номером проекта, иначе вторая
+ * папка была бы недостижима по пути.
+ */
+export async function visibleProjects(c: Ctx): Promise<Row[]> {
+  const rows: Row[] = await c.prisma.project.findMany({
+    where: { system: false, ...(c.hidden.length ? { id: { notIn: c.hidden } } : {}) }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
+  const taken = new Set<string>();
+  const named = rows.map((p) => {
+    let folderName = projectFolderName(p as { code?: string; name: string });
+    if (taken.has(folderName.toLocaleLowerCase('ru'))) folderName = `${folderName} [${p.id}]`;
+    taken.add(folderName.toLocaleLowerCase('ru'));
+    return { ...p, folderName };
+  });
+  return named.sort((a, b) => a.folderName.localeCompare(b.folderName, 'ru'));
 }
 
 /** Живые подпапки: личное чужое в выборку не попадает, как и в списке старого Проводника */
-function childFolders(c: Ctx, projectId: string, parentId: string | null): Promise<Row[]> {
-  return c.prisma.folder.findMany({
+export async function childFolders(c: Ctx, projectId: string, parentId: string | null): Promise<Row[]> {
+  const rows: Row[] = await c.prisma.folder.findMany({
     where: { projectId, parentId, deletedAt: null, ...personalScopeWhere(c.user, c.mainAdminId) },
     orderBy: { name: 'asc' },
   });
+  return c.designer ? rows.filter((f) => !isInternalFolderName(f.name)) : rows;
 }
-const childFiles = (c: Ctx, folderId: string): Promise<Row[]> => c.prisma.fileNode.findMany({
+export const childFiles = (c: Ctx, folderId: string): Promise<Row[]> => c.prisma.fileNode.findMany({
   where: { folderId, deletedAt: null, type: { not: 'CHAT_FILE' } }, orderBy: { name: 'asc' },
 });
 
-async function resolve(c: Ctx, ref: WindowsFileRef): Promise<Node> {
+export async function resolve(c: Ctx, ref: WindowsFileRef): Promise<Node> {
   const rootId = String(ref?.rootId || '');
   if (!ROOTS.some((r) => r.id === rootId)) throw new Refusal('EOUTSIDE', NO_DISK);
   const segments = String(ref.relativePath || '').split('/').filter(Boolean);
   if (segments.some((s) => s === '.' || s === '..')) throw notFound();
+  if (rootId === CATALOG_ROOT) return resolveCatalog(c, segments);
   let node: Node;
   if (rootId === PROJECTS_ROOT) {
     if (!segments.length) return { t: 'top', rootId, path: '' };
-    const project = (await visibleProjects(c)).find((p) => sameName(p.name, segments[0]));
+    const project = (await visibleProjects(c)).find((p) => sameName(p.folderName, segments[0]));
     if (!project) throw notFound();
-    node = { t: 'project', rootId, path: project.name, project };
+    node = { t: 'project', rootId, path: project.folderName, project };
     segments.shift();
   } else {
     const folder = rootId === SHARED_ROOT ? await ensureDiskRoot() : await ensurePersonalRoot(c);
@@ -154,42 +197,56 @@ async function resolve(c: Ctx, ref: WindowsFileRef): Promise<Node> {
   return node;
 }
 
+async function resolveCatalog(c: Ctx, segments: string[]): Promise<Node> {
+  if (!segments.length) return { t: 'cat', rootId: CATALOG_ROOT, path: '', section: null };
+  const section = CATALOG_SECTIONS.find((s) => sameName(s.name, segments[0]));
+  if (!section) throw notFound();
+  if (segments.length === 1) return { t: 'cat', rootId: CATALOG_ROOT, path: section.name, section: section.key };
+  if (segments.length > 2) throw notFound();
+  const entry = (await catalogEntries(c.prisma, section.key, c.deps.catalogDocsDirs?.() || [])).find((e) => sameName(e.name, segments[1]));
+  if (!entry) throw notFound();
+  return { t: 'cat', rootId: CATALOG_ROOT, path: join(section.name, entry.name), section: section.key, entry };
+}
+
 /** Папка для нового содержимого: корень проекта и «Проекты» своих файлов не держат */
-const asContainer = (node: Node, forFile: boolean): { projectId: string; folder: Row | null } => {
+export const asContainer = (node: Node, forFile: boolean): { projectId: string; folder: Row | null } => {
   if (node.t === 'folder') return { projectId: node.folder.projectId, folder: node.folder };
   if (node.t === 'project' && !forFile) return { projectId: node.project.id, folder: null };
   if (node.t === 'project') throw new Refusal('EINVAL', 'Файлы кладутся в папки проекта. Сначала создайте папку внутри проекта.');
+  if (node.t === 'cat') throw CATALOG_READONLY;
   throw new Refusal('EINVAL', node.t === 'top' ? 'Здесь создаются только проекты — в разделе проектов, а не в Проводнике.' : 'Это не папка.');
 };
 
 /** Запись на общий диск — по праву «Общий диск» (то же правило, что deniedOnDisk в explorer.ts); личное и проекты — без него */
 function mayWriteHere(c: Ctx, projectId: string, scope: string | null | undefined): void {
+  if (c.archived.has(projectId)) throw ARCHIVED;
   if (projectId === c.diskId && scope !== 'PERSONAL' && !c.deps.can(c.user, 'disk.write')) {
     throw new Refusal('EACCES', 'Общий диск открыт всем на чтение, а класть и удалять на нём — по праву «Общий диск». Его выдаёт администратор.');
   }
 }
 
 async function projectOfNode(c: Ctx, node: Node): Promise<{ projectId: string; scope: string | null }> {
+  if (node.t === 'cat') throw CATALOG_READONLY;
   if (node.t === 'project') return { projectId: node.project.id, scope: 'SHARED' };
   if (node.t === 'folder') return { projectId: node.folder.projectId, scope: node.folder.scope };
   if (node.t === 'file') return { projectId: node.folder?.projectId || '', scope: node.file.scope };
   return { projectId: '', scope: null };
 }
 
-async function mayWriteNode(c: Ctx, node: Node): Promise<void> {
+export async function mayWriteNode(c: Ctx, node: Node): Promise<void> {
   const { projectId, scope } = await projectOfNode(c, node);
   mayWriteHere(c, projectId, scope);
   if (node.t === 'file' && !(await canWriteFile(c.prisma, c.user, node.file))) throw notFound();
 }
 
 /** Имя занято? Сравнение без регистра, как в Windows */
-async function nameTaken(c: Ctx, parent: { projectId: string; folder: Row | null }, name: string, exceptId = ''): Promise<boolean> {
+export async function nameTaken(c: Ctx, parent: { projectId: string; folder: Row | null }, name: string, exceptId = ''): Promise<boolean> {
   const folders = await childFolders(c, parent.projectId, parent.folder?.id ?? null);
   const files = parent.folder ? await childFiles(c, parent.folder.id) : [];
   return [...folders, ...files].some((row) => row.id !== exceptId && sameName(row.name, name));
 }
 
-async function freeName(c: Ctx, parent: { projectId: string; folder: Row | null }, name: string): Promise<string> {
+export async function freeName(c: Ctx, parent: { projectId: string; folder: Row | null }, name: string): Promise<string> {
   if (!(await nameTaken(c, parent, name))) return name;
   const dot = name.lastIndexOf('.');
   const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
@@ -197,7 +254,7 @@ async function freeName(c: Ctx, parent: { projectId: string; folder: Row | null 
   throw new Refusal('EEXIST', 'Не удалось подобрать свободное имя.');
 }
 
-const changed = (c: Ctx, rootId: string, relativePath: string) => { c.changes.push({ rootId, relativePath }); };
+export const changed = (c: Ctx, rootId: string, relativePath: string) => { c.changes.push({ rootId, relativePath }); };
 
 // ── Содержимое файлов ─────────────────────────────────────────────────────
 
@@ -216,7 +273,7 @@ async function storeChunks(c: Ctx, tx: any, fileId: string, bytes: Buffer): Prom
   }
 }
 
-async function createFile(c: Ctx, parent: Row, name: string, bytes: Buffer): Promise<Row> {
+export async function createFile(c: Ctx, parent: Row, name: string, bytes: Buffer): Promise<Row> {
   return c.prisma.$transaction(async (tx: any) => {
     const file = await tx.fileNode.create({
       data: {
@@ -271,17 +328,26 @@ async function copyFolder(c: Ctx, src: Row, target: { projectId: string; folder:
 }
 
 async function purgeFolder(c: Ctx, id: string): Promise<void> {
-  // Связи FileNode→Folder и FileChunk→FileNode каскадные: одна запись уносит всё поддерево
-  await c.prisma.folder.delete({ where: { id } });
+  // Каскад на SQLite через драйвер не включён: куски и версии стираются явно, а не «само»
+  await eraseFolderTree(c.prisma, id);
 }
 
 // ── Действия ──────────────────────────────────────────────────────────────
 
+async function catalogChildren(c: Ctx, node: Extract<Node, { t: 'cat' }>): Promise<WindowsFileEntry[]> {
+  if (node.entry) throw new Refusal('ENOTDIR', 'Это файл, а не папка.');
+  if (!node.section) return CATALOG_SECTIONS.map((s) => folderEntry(node.rootId, s.name, { id: `cat:${s.key}`, name: s.name }));
+  const entries = await catalogEntries(c.prisma, node.section, c.deps.catalogDocsDirs?.() || []);
+  return entries.map((e) => catalogFileEntry(node.rootId, join(node.path, e.name), e));
+}
+
 async function list(c: Ctx, req: Extract<WindowsFilesRequest, { action: 'list' }>) {
   const node = await resolve(c, req.ref);
   let entries: WindowsFileEntry[];
-  if (node.t === 'top') {
-    entries = (await visibleProjects(c)).map((p) => folderEntry(node.rootId, p.name, { ...p, updatedAt: p.createdAt }));
+  if (node.t === 'cat') {
+    entries = await catalogChildren(c, node);
+  } else if (node.t === 'top') {
+    entries = (await visibleProjects(c)).map((p) => folderEntry(node.rootId, p.folderName, { ...p, name: p.folderName, updatedAt: p.createdAt }));
   } else if (node.t === 'file') {
     throw new Refusal('ENOTDIR', 'Это файл, а не папка.');
   } else {
@@ -305,8 +371,12 @@ async function list(c: Ctx, req: Extract<WindowsFilesRequest, { action: 'list' }
 async function children(c: Ctx, req: Extract<WindowsFilesRequest, { action: 'children' }>) {
   const node = await resolve(c, req.ref);
   if (node.t === 'file') return { folders: [], truncated: false };
+  if (node.t === 'cat') {
+    const folders = node.section || node.entry ? [] : CATALOG_SECTIONS.map((s) => ({ name: s.name, relativePath: s.name, storage: 'windows' as const, ...(req.peek ? { hasChildren: false } : {}) }));
+    return { folders, truncated: false };
+  }
   let rows: Array<{ name: string; path: string; id: string; projectId: string }>;
-  if (node.t === 'top') rows = (await visibleProjects(c)).map((p) => ({ name: p.name, path: p.name, id: '', projectId: p.id }));
+  if (node.t === 'top') rows = (await visibleProjects(c)).map((p) => ({ name: p.folderName, path: p.folderName, id: '', projectId: p.id }));
   else {
     const projectId = node.t === 'project' ? node.project.id : node.folder.projectId;
     rows = (await childFolders(c, projectId, node.t === 'project' ? null : node.folder.id)).map((f) => ({ name: f.name, path: join(node.path, f.name), id: f.id, projectId }));
@@ -324,6 +394,11 @@ async function children(c: Ctx, req: Extract<WindowsFilesRequest, { action: 'chi
 
 async function read(c: Ctx, ref: WindowsFileRef) {
   const node = await resolve(c, ref);
+  if (node.t === 'cat' && node.entry) {
+    if (node.entry.size > MAX_READ_BYTES) throw new Refusal('E2BIG', 'Файл слишком большой, чтобы открыть его в окне. Скачайте его.');
+    const bytes = await catalogRead(c.prisma, node.entry);
+    return { ...catalogFileEntry(node.rootId, node.path, node.entry), size: bytes.length, base64: bytes.toString('base64'), sha256: sha256(bytes) };
+  }
   if (node.t !== 'file') throw new Refusal('EISDIR', 'Это папка, а не файл.');
   if (Number(node.file.size) > MAX_READ_BYTES) throw new Refusal('E2BIG', 'Файл слишком большой, чтобы открыть его в окне. Скачайте его.');
   const { entry, bytes } = await contentOf(node);
@@ -332,20 +407,27 @@ async function read(c: Ctx, ref: WindowsFileRef) {
 
 async function write(c: Ctx, req: Extract<WindowsFilesRequest, { action: 'write' }>) {
   const node = await resolve(c, req.ref);
+  if (node.t === 'cat') throw CATALOG_READONLY;
   if (node.t !== 'file') throw new Refusal('EISDIR', 'Это папка, а не файл.');
   await mayWriteNode(c, node);
   await ensureOfficeRevisionTable();
   if (await isIssuedOfficeFile(c.prisma, node.file.id)) throw new Refusal('EACCES', immutableOfficeFileError().message);
   const bytes = decodeBase64(req.base64);
   // Сверка с тем, что человек видел: чужую правку молча затирать нельзя
-  const current = sha256(await fileBytes(node.file));
+  const before = await fileBytes(node.file);
+  const current = sha256(before);
   if (req.baseSha256 && req.baseSha256 !== current) {
     throw new Refusal('CONFLICT', 'Файл изменили, пока вы его правили. Откройте его заново и повторите правку.');
   }
+  const why = await ensureVersionTable();
+  if (why) throw new Refusal('EIO', `Не удалось подготовить хранилище версий: ${why}`);
+  // Прежнее содержимое — в версии в той же транзакции: перезапись без отката была бы потерей файла
   const saved = await c.prisma.$transaction(async (tx: any) => {
+    if (sha256(bytes) !== current) await saveVersionBefore(tx, { fileId: node.file.id, before, beforeSha: current, userId: String(c.user.id) });
     await storeChunks(c, tx, node.file.id, bytes);
     return tx.fileNode.update({ where: { id: node.file.id }, data: { size: bytes.length, content: null, updatedById: String(c.user.id) } });
   }, { timeout: 120_000, maxWait: 10_000 });
+  await trimVersions(c.prisma, node.file.id);
   changed(c, node.rootId, node.path);
   return { ...fileEntry(node.rootId, node.path, saved), base64: bytes.toString('base64'), sha256: sha256(bytes) };
 }
@@ -383,8 +465,9 @@ async function mkdir(c: Ctx, req: Extract<WindowsFilesRequest, { action: 'mkdir'
 
 async function rename(c: Ctx, req: Extract<WindowsFilesRequest, { action: 'rename' }>) {
   const node = await resolve(c, req.ref);
+  if (node.t === 'cat') throw CATALOG_READONLY;
   if (node.t === 'top' || node.t === 'project' || (node.t === 'folder' && (node.folder.system || !node.path))) {
-    throw new Refusal('EACCES', 'Это системное место — его нельзя переименовать.');
+    throw new Refusal('EACCES', node.t === 'project' ? 'Папка проекта называется по проекту: переименуйте проект в программе «Проекты».' : 'Это системное место — его нельзя переименовать.');
   }
   await mayWriteNode(c, node);
   const name = cleanName(req.name);
@@ -398,11 +481,27 @@ async function rename(c: Ctx, req: Extract<WindowsFilesRequest, { action: 'renam
     ? await c.prisma.fileNode.update({ where: { id: node.file.id }, data: { name, updatedById: String(c.user.id) } })
     : await c.prisma.folder.update({ where: { id: node.folder.id }, data: { name } });
   changed(c, node.rootId, node.path); changed(c, node.rootId, path);
+  const oldName = node.path.split('/').pop() || '';
+  if (!c.replaying) rememberUndo(String(c.user.id), `Переименование «${oldName}»`,
+    { action: 'rename', ref: { rootId: node.rootId, relativePath: node.path }, name } as any,
+    { action: 'rename', ref: { rootId: node.rootId, relativePath: path }, name: oldName } as any);
   return { ref: { rootId: node.rootId, relativePath: path }, entry: node.t === 'file' ? fileEntry(node.rootId, path, updated) : folderEntry(node.rootId, path, updated) };
 }
 
 async function moveOrCopy(c: Ctx, req: Extract<WindowsFilesRequest, { action: 'move' | 'copy' }>) {
   const node = await resolve(c, req.ref);
+  if (node.t === 'cat') {
+    // Из каталога можно только копировать файл: сам каталог не меняется
+    if (req.action === 'move' || !node.entry) throw CATALOG_READONLY;
+    const parentNode = await resolve(c, req.parent);
+    const target = asContainer(parentNode, true);
+    await mayWriteNode(c, parentNode);
+    const name = await freeName(c, target, cleanName(req.name || node.entry.name));
+    await createFile(c, target.folder!, name, await catalogRead(c.prisma, node.entry));
+    const path = join(parentNode.path, name);
+    changed(c, parentNode.rootId, path);
+    return { ref: { rootId: parentNode.rootId, relativePath: path } };
+  }
   if (node.t === 'top' || node.t === 'project' || (node.t === 'folder' && (node.folder.system || !node.path))) {
     throw new Refusal('EACCES', 'Это системное место — его нельзя перенести или скопировать.');
   }
@@ -434,25 +533,37 @@ async function moveOrCopy(c: Ctx, req: Extract<WindowsFilesRequest, { action: 'm
   }
   if (moving) changed(c, node.rootId, node.path);
   changed(c, parentNode.rootId, path);
+  if (moving && !c.replaying) {
+    const oldParent = node.path.split('/').slice(0, -1).join('/');
+    const oldName = node.path.split('/').pop() || '';
+    rememberUndo(String(c.user.id), `Перенос «${oldName}»`,
+      { action: 'move', ref: { rootId: node.rootId, relativePath: node.path }, parent: { rootId: parentNode.rootId, relativePath: parentNode.path }, name } as any,
+      { action: 'move', ref: { rootId: parentNode.rootId, relativePath: path }, parent: { rootId: node.rootId, relativePath: oldParent }, name: oldName } as any);
+  }
   return { ref: { rootId: parentNode.rootId, relativePath: path } };
 }
 
 async function trash(c: Ctx, ref: WindowsFileRef, permanent: boolean) {
   const node = await resolve(c, ref);
+  if (node.t === 'cat') throw CATALOG_READONLY;
   if (node.t === 'top' || node.t === 'project' || (node.t === 'folder' && (node.folder.system || !node.path))) {
     throw new Refusal('EACCES', 'Это системное место — его нельзя удалить.');
   }
   await mayWriteNode(c, node);
+  const recycleId = node.t === 'file' ? `f:${node.file.id}` : `d:${node.folder.id}`;
   if (permanent) {
-    if (node.t === 'file') await c.prisma.fileNode.delete({ where: { id: node.file.id } });
+    if (node.t === 'file') await eraseFile(c.prisma, node.file.id);
     else await purgeFolder(c, node.folder.id);
   } else {
     const data = { deletedAt: new Date(), deletedById: String(c.user.id) };
     if (node.t === 'file') await c.prisma.fileNode.update({ where: { id: node.file.id }, data });
     else await c.prisma.folder.update({ where: { id: node.folder.id }, data });
+    if (!c.replaying) rememberUndo(String(c.user.id), `Удаление «${node.path.split('/').pop()}»`,
+      { action: 'trash', ref: { rootId: node.rootId, relativePath: node.path } } as any,
+      { action: 'recycleBinRestore', ids: [recycleId], returnTo: { rootId: node.rootId, relativePath: node.path } } as any);
   }
   changed(c, node.rootId, node.path);
-  return {};
+  return { recycleId };
 }
 
 // ── Корзина ───────────────────────────────────────────────────────────────
@@ -468,6 +579,13 @@ async function recycleItems(c: Ctx) {
     where: { deletedAt: { not: null }, type: { not: 'CHAT_FILE' }, folder: { deletedAt: null, ...inProject }, ...scope },
     include: { folder: { select: { name: true } } }, orderBy: { deletedAt: 'desc' }, take: 500,
   });
+  if (c.designer) {
+    // Проектировщику «внутреннее» не показывается и в корзине: проверка идёт по предкам, а не по имени
+    const keepFolders: Row[] = []; const keepFiles: Row[] = [];
+    for (const f of folders) if (!(await hiddenFromDesigner(c.prisma, c.user, f.id))) keepFolders.push(f);
+    for (const f of files) if (!(await hiddenFromDesigner(c.prisma, c.user, f.folderId))) keepFiles.push(f);
+    folders.length = 0; folders.push(...keepFolders); files.length = 0; files.push(...keepFiles);
+  }
   return [
     ...folders.map((f: Row) => ({ id: `d:${f.id}`, name: f.name, location: f.parent?.name || f.project?.name || '', deletedAt: iso(f.deletedAt) || null, size: null, kind: 'directory' as const })),
     ...files.map((f: Row) => ({ id: `f:${f.id}`, name: f.name, location: f.folder?.name || '', deletedAt: iso(f.deletedAt) || null, size: Number(f.size) || 0, kind: 'file' as const })),
@@ -513,7 +631,7 @@ async function recycleRestore(c: Ctx, ids: string[]) {
 async function recyclePurge(c: Ctx, ids: string[]) {
   for (const id of ids) {
     const { file, folder } = await recycleTarget(c, id);
-    if (file) await c.prisma.fileNode.delete({ where: { id: file.id } }); else await purgeFolder(c, folder!.id);
+    if (file) await eraseFile(c.prisma, file.id); else await purgeFolder(c, folder!.id);
   }
   return {};
 }
@@ -529,10 +647,25 @@ async function search(c: Ctx, req: Extract<WindowsFilesRequest, { action: 'searc
   const hits: any[] = [];
   let scanned = 0;
   const visit = async (node: Node, depth: number): Promise<void> => {
+    if (node.t === 'cat') {
+      if (node.entry || hits.length >= maxHits) return;
+      const subs = node.section ? [] : CATALOG_SECTIONS.map((s) => ({ s, path: s.name }));
+      for (const sub of subs) {
+        if (req.filters?.kind !== 'file' && (!query || sub.s.name.toLocaleLowerCase('ru').includes(query))) hits.push({ ...folderEntry(node.rootId, sub.path, { id: `cat:${sub.s.key}`, name: sub.s.name }), parentPath: node.path });
+        await visit({ t: 'cat', rootId: node.rootId, path: sub.path, section: sub.s.key }, depth + 1);
+      }
+      if (node.section && req.filters?.kind !== 'directory') {
+        for (const e of await catalogEntries(c.prisma, node.section, c.deps.catalogDocsDirs?.() || [])) {
+          const ext = e.name.includes('.') ? e.name.split('.').pop()!.toLowerCase() : '';
+          if ((!query || e.name.toLocaleLowerCase('ru').includes(query)) && (!extensions.length || extensions.includes(ext))) hits.push({ ...catalogFileEntry(node.rootId, join(node.path, e.name), e), parentPath: node.path });
+        }
+      }
+      return;
+    }
     if (node.t === 'file' || hits.length >= maxHits || scanned > 5000 || depth > 12) return;
     const projectId = node.t === 'project' ? node.project.id : node.t === 'folder' ? node.folder.projectId : '';
     const subs = node.t === 'top'
-      ? (await visibleProjects(c)).map((p) => ({ path: p.name, entry: folderEntry(node.rootId, p.name, { ...p, updatedAt: p.createdAt }), next: { t: 'project', rootId: node.rootId, path: p.name, project: p } as Node }))
+      ? (await visibleProjects(c)).map((p) => ({ path: p.folderName, entry: folderEntry(node.rootId, p.folderName, { ...p, name: p.folderName, updatedAt: p.createdAt }), next: { t: 'project', rootId: node.rootId, path: p.folderName, project: p } as Node }))
       : (await childFolders(c, projectId, node.t === 'project' ? null : node.folder.id)).map((f) => ({ path: join(node.path, f.name), entry: folderEntry(node.rootId, join(node.path, f.name), f), next: { t: 'folder', rootId: node.rootId, path: join(node.path, f.name), folder: f } as Node }));
     const files = node.t === 'folder' ? await childFiles(c, node.folder.id) : [];
     scanned += subs.length + files.length;
@@ -560,6 +693,23 @@ function resolveAddress(c: Ctx, text: string) {
   return root ? { rootId: root.id, relativePath: parts.slice(1).join('/') } : null;
 }
 
+/** Отмена и повтор: обратная команда проходит обычный путь со всеми проверками прав */
+async function runUndo(c: Ctx, kind: 'undo' | 'redo') {
+  const userId = String(c.user.id);
+  const record = takeUndo(userId, kind);
+  if (!record) throw new Refusal('ENOENT', kind === 'undo' ? 'Отменять нечего.' : 'Повторять нечего.');
+  try {
+    await handle({ ...c, replaying: true }, kind === 'undo' ? record.inverse : record.forward);
+  } catch (err) {
+    // Запись возвращаем: отказ из-за чужой блокировки или сети не должен стирать историю
+    if (err instanceof Refusal && err.code === 'ENOENT') throw new Refusal('ENOENT', 'Отменить не удалось: файл или папку с тех пор изменили.');
+    moveUndo(userId, kind === 'undo' ? 'redo' : 'undo', record);
+    throw err;
+  }
+  moveUndo(userId, kind, record);
+  return { label: record.label, state: undoStateOf(userId) };
+}
+
 async function handle(c: Ctx, request: WindowsFilesRequest): Promise<unknown> {
   const req = request as any;
   switch (request.action) {
@@ -569,7 +719,8 @@ async function handle(c: Ctx, request: WindowsFilesRequest): Promise<unknown> {
     case 'quickAccess': return { supported: false, items: [] };
     case 'draftsList': return { entries: [], total: 0, nextOffset: null, unreadableCount: 0 };
     case 'addRoot': return { canceled: true };
-    case 'undoState': return { undo: null, redo: null };
+    case 'undoState': return undoStateOf(String(c.user.id));
+    case 'undo': case 'redo': return runUndo(c, request.action);
     case 'watch': case 'unwatch': case 'searchCancel': case 'syncLinkLocks': case 'releaseLinkLocks': return {};
     case 'list': return list(c, req);
     case 'children': return children(c, req);
@@ -599,6 +750,33 @@ async function handle(c: Ctx, request: WindowsFilesRequest): Promise<unknown> {
   }
 }
 
+/** Контекст запроса: кто действует и что ему видно. Один на все маршруты Проводника */
+export async function buildCtx(user: any, deps: ExplorerRpcDeps): Promise<Ctx> {
+  const prisma = getPrisma();
+  return {
+    user, prisma, deps, changes: [], mainAdminId: await getMainAdminId(prisma),
+    hidden: await hiddenProjectIds(prisma, user), diskId: await ensureDiskProject(),
+    designer: isExternalDesigner(user),
+    archived: new Set((await prisma.project.findMany({ where: { status: 'ARCHIVED' }, select: { id: true } })).map((p: any) => p.id)),
+  };
+}
+
+/**
+ * Другим окнам — только общее: личный путь у каждого свой, и чужому окну он
+ * ничего не говорит. Событие уходит всем подключённым, поэтому путь внутри
+ * «ВЕЗА (внутреннее)» обрезается до папки выше: проектировщик по сокету не
+ * должен узнать имена того, что ему закрыто.
+ */
+export function announceChanges(c: Ctx): void {
+  for (const change of c.changes) {
+    if (change.rootId === PERSONAL_ROOT) continue;
+    const parts = change.relativePath.split('/');
+    const cut = parts.findIndex(isInternalFolderName);
+    const relativePath = cut >= 0 ? parts.slice(0, cut).join('/') : change.relativePath;
+    broadcast('explorer:changed', { rootId: change.rootId, relativePath, rescan: true, by: String(c.user.id) });
+  }
+}
+
 export function registerExplorerRpcRoutes(app: Express, deps: ExplorerRpcDeps): void {
   app.post('/api/explorer/rpc', async (req: Request, res: Response) => {
     // Кто действует — только из сессии: тело запроса сотрудника не называет
@@ -608,17 +786,10 @@ export function registerExplorerRpcRoutes(app: Express, deps: ExplorerRpcDeps): 
     if (!request || typeof request !== 'object' || typeof (request as any).action !== 'string') {
       return res.status(400).json({ ok: false, error: { code: 'EINVAL', message: 'Не указано действие' } });
     }
-    const prisma = getPrisma();
     try {
-      const c: Ctx = {
-        user, prisma, deps, changes: [], mainAdminId: await getMainAdminId(prisma),
-        hidden: await hiddenProjectIds(prisma, user), diskId: await ensureDiskProject(),
-      };
+      const c = await buildCtx(user, deps);
       const data = await handle(c, request);
-      // Другим окнам — только общее: личный путь у каждого свой, и чужому окну он ничего не говорит
-      for (const change of c.changes) {
-        if (change.rootId !== PERSONAL_ROOT) broadcast('explorer:changed', { rootId: change.rootId, relativePath: change.relativePath, rescan: true, by: String(user.id) });
-      }
+      announceChanges(c);
       res.json({ ok: true, data, changes: c.changes });
     } catch (err: any) {
       if (err instanceof Refusal) return res.json({ ok: false, error: { code: err.code, message: err.message } });

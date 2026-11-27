@@ -35,8 +35,13 @@ const CRC_TABLE = (() => {
   return table;
 })();
 
-export function crc32(data: Uint8Array): number {
-  let c = 0xffffffff;
+/**
+ * `previous` — сумма уже пройденной части: crc32(b, crc32(a)) == crc32(a + b).
+ * Нужно потоковому архиву Проводника, где файл идёт кусками и целиком в памяти
+ * никогда не лежит; прежние вызовы без второго аргумента работают как раньше.
+ */
+export function crc32(data: Uint8Array, previous = 0): number {
+  let c = (previous ^ 0xffffffff) >>> 0;
   for (let i = 0; i < data.length; i++) c = CRC_TABLE[(c ^ data[i]) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }

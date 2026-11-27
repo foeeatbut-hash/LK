@@ -65,6 +65,46 @@ export async function fileBytes(file: any): Promise<Buffer> {
   return Buffer.from(b64, 'base64');
 }
 
+/**
+ * Содержимое файла кусками по порядку — для скачивания, архива и потоковой
+ * отдачи. Память не растёт с размером файла: за раз держим PAGE кусков.
+ * Файл прежних версий лежит строкой в записи и отдаётся одним куском.
+ */
+export async function* fileParts(file: any): AsyncGenerator<Buffer> {
+  const prisma = getPrisma();
+  let last = -1;
+  let sent = 0;
+  for (;;) {
+    const page = await prisma.fileChunk.findMany({
+      where: { fileId: file.id, idx: { gt: last } }, orderBy: { idx: 'asc' }, take: PAGE, select: { idx: true, data: true },
+    });
+    if (!page.length) break;
+    for (const p of page) { sent++; last = p.idx; yield Buffer.from(p.data); }
+  }
+  if (sent) return;
+  const raw = String(file.content || '');
+  if (!raw) return;
+  const b64 = raw.includes(',') ? raw.slice(raw.indexOf(',') + 1) : raw;
+  yield Buffer.from(b64, 'base64');
+}
+
+/** Записать порцию в ответ и дождаться буфера сокета; клиент мог уйти — тогда ждать 'drain' бессмысленно */
+export async function writeBuffer(res: Response, part: Buffer): Promise<void> {
+  if (res.destroyed) return;
+  if (!res.write(part)) {
+    const gone = new AbortController();
+    await Promise.race([once(res, 'drain', { signal: gone.signal }), once(res, 'close', { signal: gone.signal })]).catch(() => {}).finally(() => gone.abort());
+  }
+}
+
+/** Записать файл в ответ с учётом буфера сокета; закрывает ответ не он, а вызывающий */
+export async function writeFileTo(res: Response, file: any): Promise<void> {
+  for await (const part of fileParts(file)) {
+    if (res.destroyed) return;
+    await writeBuffer(res, part);
+  }
+}
+
 export function registerFileChunkRoutes(app: Express, deps: FileChunkDeps): void {
   // Сколько байт слать за раз — спрашивает окно перед отправкой
   app.get('/api/files/chunk-size', async (_req: Request, res: Response) => {
@@ -200,34 +240,8 @@ export function registerFileChunkRoutes(app: Express, deps: FileChunkDeps): void
       // Куски читаем пачками по номеру и пишем с учётом буфера сокета: память
       // не растёт с размером файла. Длину заранее не называем: размер в записи
       // мог устареть, пока файл дописывают, а неверная длина хуже её отсутствия
-      let last = -1;
-      let sent = 0;
-      for (;;) {
-        const page = await prisma.fileChunk.findMany({
-          where: { fileId: file.id, idx: { gt: last } },
-          orderBy: { idx: 'asc' },
-          take: PAGE,
-          select: { idx: true, data: true },
-        });
-        if (!page.length) break;
-        for (const p of page) {
-          if (res.destroyed) return;
-          sent++;
-          last = p.idx;
-          // Клиент мог уйти: 'drain' тогда не придёт никогда, а once на 'close' не выходит
-          if (!res.write(Buffer.from(p.data))) {
-            const gone = new AbortController();
-            await Promise.race([once(res, 'drain', { signal: gone.signal }), once(res, 'close', { signal: gone.signal })]).catch(() => {}).finally(() => gone.abort());
-          }
-        }
-      }
-      if (sent) return res.end();
-      // Файл прежних версий: содержимое лежит строкой. Переписывать его не
-      // надо — он и так читается
-      const raw = String(file.content || '');
-      if (!raw) return res.end();
-      const b64 = raw.includes(',') ? raw.slice(raw.indexOf(',') + 1) : raw;
-      res.end(Buffer.from(b64, 'base64'));
+      await writeFileTo(res, file);
+      res.end();
     } catch (err: any) { sendError(res, err); }
   });
 }
