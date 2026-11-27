@@ -85,7 +85,7 @@ export function visibleTo(event: Pick<DomainEvent, 'visibility' | 'actor'>, view
 // поле с таким именем не должно утечь только потому, что про него забыли.
 // Точные имена — для коротких слов, которые как подстрока дали бы ложные
 // срабатывания («load» внутри «payload» и «download»).
-const INTERNAL_EXACT = new Set(['load', 'workload', 'loadfactor', 'note', 'notes', 'rank']);
+const INTERNAL_EXACT = new Set(['load', 'workload', 'loadfactor', 'note', 'notes']);
 const INTERNAL_PARTS = /(price|cost|score|confidence|internal|workload|margin|discount)/;
 
 function normalizeKey(key: string): string {

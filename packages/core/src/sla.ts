@@ -1,0 +1,287 @@
+import type { RequestStatus } from './status/request';
+
+// Расчёт сроков (decisions.md, Р1 ред. 2; plan.md, 1.4).
+// Ядро не читает часы: «сейчас» и календарь приходят аргументами.
+// Время везде — миллисекунды Unix (UTC).
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+export interface SlaConfig {
+  /** Смещение рабочего пояса от UTC в минутах. Москва — +180 без перехода на летнее время с 2014 года. */
+  utcOffsetMinutes: number;
+  dayStartHour: number;
+  dayEndHour: number;
+  /** Этап 1: принять заявку, рабочих часов. */
+  acceptHours: number;
+  /** Этап 2: простой результат, рабочих дней. День = длина окна (9 часов). */
+  resultDays: number;
+}
+
+export const DEFAULT_SLA_CONFIG: SlaConfig = {
+  utcOffsetMinutes: 180,
+  dayStartHour: 8,
+  dayEndHour: 17,
+  acceptHours: 4,
+  resultDays: 2,
+};
+
+// Производственный календарь передаётся снаружи: он меняется каждый год,
+// а ядро должно давать один ответ при одинаковых входных данных.
+export interface WorkCalendar {
+  /** Нерабочие будни: праздники и перенесённые выходные, 'YYYY-MM-DD'. */
+  holidays: readonly string[];
+  /** Рабочие субботы и воскресенья (перенос), 'YYYY-MM-DD'. */
+  workdays: readonly string[];
+}
+
+export const EMPTY_CALENDAR: WorkCalendar = { holidays: [], workdays: [] };
+
+// Предел обхода дней: календарь без рабочих дней не должен зациклить расчёт.
+const MAX_SCAN_DAYS = 800;
+
+// Номер суток в рабочем поясе (число дней от 1970-01-01 по «местному» времени).
+function localDayIndex(ms: number, cfg: SlaConfig): number {
+  return Math.floor((ms + cfg.utcOffsetMinutes * MINUTE) / DAY);
+}
+
+function dayKey(dayIndex: number): string {
+  return new Date(dayIndex * DAY).toISOString().slice(0, 10);
+}
+
+export function isWorkingDay(dayIndex: number, cal: WorkCalendar): boolean {
+  const key = dayKey(dayIndex);
+  const weekday = new Date(dayIndex * DAY).getUTCDay(); // 0 — воскресенье
+  const weekend = weekday === 0 || weekday === 6;
+  if (weekend) return cal.workdays.includes(key);
+  return !cal.holidays.includes(key);
+}
+
+// Границы рабочего окна дня в миллисекундах UTC.
+function windowOf(dayIndex: number, cfg: SlaConfig): [number, number] {
+  const base = dayIndex * DAY - cfg.utcOffsetMinutes * MINUTE;
+  return [base + cfg.dayStartHour * HOUR, base + cfg.dayEndHour * HOUR];
+}
+
+export function workingDayLengthMs(cfg: SlaConfig = DEFAULT_SLA_CONFIG): number {
+  return (cfg.dayEndHour - cfg.dayStartHour) * HOUR;
+}
+
+// Рабочее время между двумя моментами.
+export function workingMsBetween(
+  fromMs: number,
+  toMs: number,
+  cal: WorkCalendar,
+  cfg: SlaConfig = DEFAULT_SLA_CONFIG,
+): number {
+  if (toMs <= fromMs) return 0;
+  let total = 0;
+  for (let d = localDayIndex(fromMs, cfg), last = localDayIndex(toMs, cfg); d <= last; d++) {
+    if (!isWorkingDay(d, cal)) continue;
+    const [ws, we] = windowOf(d, cfg);
+    const a = Math.max(fromMs, ws);
+    const b = Math.min(toMs, we);
+    if (b > a) total += b - a;
+  }
+  return total;
+}
+
+// Момент, когда пройдёт `durationMs` рабочего времени, если считать с `startMs`.
+// Граница окна: ровно на 17:00 срок остаётся сегодня, а не переносится на завтра.
+export function addWorkingMs(
+  startMs: number,
+  durationMs: number,
+  cal: WorkCalendar,
+  cfg: SlaConfig = DEFAULT_SLA_CONFIG,
+): number {
+  let left = Math.max(0, durationMs);
+  let cursor = startMs;
+  const first = localDayIndex(startMs, cfg);
+  for (let d = first; d < first + MAX_SCAN_DAYS; d++) {
+    if (!isWorkingDay(d, cal)) continue;
+    const [ws, we] = windowOf(d, cfg);
+    const from = Math.max(cursor, ws);
+    if (from >= we) continue;
+    const room = we - from;
+    if (left <= room) return from + left;
+    left -= room;
+    cursor = we;
+  }
+  throw new RangeError('В календаре нет рабочих дней в пределах горизонта расчёта');
+}
+
+// ---- Ход заявки ----------------------------------------------------------
+
+// Момент входа в статус. История идёт по возрастанию времени.
+export interface StatusEntry {
+  at: number;
+  status: RequestStatus;
+}
+
+export type SlaBand = 'green' | 'yellow' | 'red';
+
+// Граница включена в более «мягкую» полосу: ровно 60 % — ещё зелёная,
+// ровно 100 % (срок наступил, но не прошёл) — ещё жёлтая.
+export function slaBand(ratio: number): SlaBand {
+  if (ratio <= 0.6) return 'green';
+  if (ratio <= 1) return 'yellow';
+  return 'red';
+}
+
+// `stopped` — заявку закрыли, не дождавшись конца этапа.
+export type StageState = 'not_started' | 'running' | 'paused' | 'done' | 'stopped';
+
+export interface StageResult {
+  state: StageState;
+  budgetMs: number;
+  /** Израсходовано рабочего времени без пауз. */
+  spentMs: number;
+  /** Доля срока; может быть больше 1. */
+  ratio: number;
+  band: SlaBand;
+  /** Когда истечёт, если ход не уйдёт к проектировщику. null — этап на паузе или не начат. */
+  deadline: number | null;
+  /** Для завершённого этапа: уложились ли. */
+  metInTime: boolean | null;
+}
+
+export interface SlaResult {
+  accept: StageResult;
+  result: StageResult;
+}
+
+// Какие статусы тратят время этапа. Всё остальное — пауза: часы стоят,
+// пока заявка в `waiting_designer`, а также в черновике и в ожидании
+// подтверждения доступа (инженерам она ещё не пришла).
+const ACCEPT_COUNTS: readonly RequestStatus[] = ['submitted'];
+const RESULT_COUNTS: readonly RequestStatus[] = ['accepted'];
+
+function spentIn(
+  history: readonly StatusEntry[],
+  counts: readonly RequestStatus[],
+  untilMs: number,
+  cal: WorkCalendar,
+  cfg: SlaConfig,
+  stopAt: number | null,
+): number {
+  let spent = 0;
+  for (let i = 0; i < history.length; i++) {
+    const cur = history[i]!;
+    if (!counts.includes(cur.status)) continue;
+    const start = cur.at;
+    let end = history[i + 1]?.at ?? untilMs;
+    if (stopAt !== null) end = Math.min(end, stopAt);
+    spent += workingMsBetween(start, Math.min(end, untilMs), cal, cfg);
+  }
+  return spent;
+}
+
+function stage(
+  history: readonly StatusEntry[],
+  counts: readonly RequestStatus[],
+  budgetMs: number,
+  endStatus: RequestStatus,
+  nowMs: number,
+  cal: WorkCalendar,
+  cfg: SlaConfig,
+): StageResult {
+  const startIdx = history.findIndex((h) => counts.includes(h.status));
+  if (startIdx < 0) {
+    return { state: 'not_started', budgetMs, spentMs: 0, ratio: 0, band: 'green', deadline: null, metInTime: null };
+  }
+  const endEntry = history.slice(startIdx).find((h) => h.status === endStatus);
+  const stopAt = endEntry ? endEntry.at : null;
+  const spentMs = spentIn(history, counts, nowMs, cal, cfg, stopAt);
+  const ratio = budgetMs > 0 ? spentMs / budgetMs : 0;
+  const band = slaBand(ratio);
+  if (endEntry && endEntry.at <= nowMs) {
+    return { state: 'done', budgetMs, spentMs, ratio, band, deadline: null, metInTime: spentMs <= budgetMs };
+  }
+  const last = history[history.length - 1]!;
+  if (last.status === 'closed') {
+    return { state: 'stopped', budgetMs, spentMs, ratio, band, deadline: null, metInTime: null };
+  }
+  if (!counts.includes(last.status)) {
+    return { state: 'paused', budgetMs, spentMs, ratio, band, deadline: null, metInTime: null };
+  }
+  const deadline = addWorkingMs(nowMs, Math.max(0, budgetMs - spentMs), cal, cfg);
+  return { state: 'running', budgetMs, spentMs, ratio, band, deadline, metInTime: null };
+}
+
+// Оба этапа по истории переходов.
+//  - Этап 1 идёт, пока заявка `submitted`, и заканчивается первым `accepted`.
+//  - Этап 2 идёт, пока заявка `accepted`, и заканчивается первым `published`.
+//    После возврата (`returned`) повторный срок не заводим: это решение
+//    владельца, пока его нет (см. docs/shared/core.md, «Открытые вопросы»).
+export function evaluateSla(
+  history: readonly StatusEntry[],
+  nowMs: number,
+  cal: WorkCalendar,
+  cfg: SlaConfig = DEFAULT_SLA_CONFIG,
+): SlaResult {
+  const accept = stage(history, ACCEPT_COUNTS, cfg.acceptHours * HOUR, 'accepted', nowMs, cal, cfg);
+  const result = stage(history, RESULT_COUNTS, cfg.resultDays * workingDayLengthMs(cfg), 'published', nowMs, cal, cfg);
+  return { accept, result };
+}
+
+// Плановые сроки до отправки: «ответим до …». Принять — 4 часа от отправки;
+// результат — в худшем случае: приняли ровно в конце первого срока.
+export function plannedDeadlines(
+  submittedAtMs: number,
+  cal: WorkCalendar,
+  cfg: SlaConfig = DEFAULT_SLA_CONFIG,
+): { accept: number; result: number } {
+  const accept = addWorkingMs(submittedAtMs, cfg.acceptHours * HOUR, cal, cfg);
+  const result = addWorkingMs(accept, cfg.resultDays * workingDayLengthMs(cfg), cal, cfg);
+  return { accept, result };
+}
+
+// ---- Пояс проектировщика --------------------------------------------------
+
+export interface ZonedTime {
+  zone: string;
+  /** 'YYYY-MM-DD' в поясе. */
+  date: string;
+  /** 'HH:mm' в поясе. */
+  time: string;
+  /** Смещение пояса от UTC в минутах на этот момент. */
+  offsetMinutes: number;
+  /** Разница с московским временем в часах (дробная для поясов с получасом). */
+  diffFromMoscowHours: number;
+}
+
+// Только Intl, без библиотек. Смещение получаем, собирая «местное» время
+// обратно как UTC и сравнивая с исходным моментом: так не нужен список
+// поясов и учитывается переход на летнее время.
+export function toZone(ms: number, zone: string): ZonedTime {
+  const fmt = new Intl.DateTimeFormat('en-GB', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  const parts: Record<string, string> = {};
+  for (const p of fmt.formatToParts(new Date(ms))) parts[p.type] = p.value;
+  const asUtc = Date.UTC(
+    Number(parts.year),
+    Number(parts.month) - 1,
+    Number(parts.day),
+    Number(parts.hour),
+    Number(parts.minute),
+    Number(parts.second),
+  );
+  // Секунды отбрасываем в обеих частях: смещение — целые минуты.
+  const offsetMinutes = Math.round((asUtc - Math.floor(ms / 1000) * 1000) / MINUTE);
+  return {
+    zone,
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${parts.hour}:${parts.minute}`,
+    offsetMinutes,
+    diffFromMoscowHours: (offsetMinutes - DEFAULT_SLA_CONFIG.utcOffsetMinutes) / 60,
+  };
+}
