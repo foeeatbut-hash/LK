@@ -14,6 +14,9 @@ export interface ApiRuntime {
   makeToken(): string;
   /** Отправка письма. В моке код возвращается в ответе (demoCode). */
   sendMail?: (mail: { to: string; subject: string; text: string }) => void;
+  /** Идентификатор сессии (UserSession.id) устройства, которое сейчас делает запрос.
+   *  Сервер знает его по cookie; в моке его нет — тогда «текущая» — последняя вошедшая. */
+  currentSessionId?: () => string | null;
 }
 
 function randomPart(len: number): string {

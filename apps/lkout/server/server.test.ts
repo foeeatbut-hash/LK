@@ -188,9 +188,97 @@ test('данные сохраняются после перезапуска се
   assert.ok(boot.result.requests.some((r: any) => r.projectId === projectId));
 });
 
+test('«Завершить остальные» закрывает входы на других устройствах', async () => {
+  const laptop = new Client();
+  const login = await laptop.call('signInWithPassword', 'designer@bureau.test', 'пароль-проектировщика');
+  assert.equal(login.status, 200, JSON.stringify(login.body));
+  const list = await designer.call('listMySessions');
+  assert.equal(list.result.length, 2);
+  assert.equal(list.result.filter((s: any) => s.current).length, 1, 'текущее устройство одно');
+  const laptopList = await laptop.call('listMySessions');
+  assert.notEqual(
+    laptopList.result.find((s: any) => s.current).id,
+    list.result.find((s: any) => s.current).id,
+    'у каждого устройства своё «текущее»',
+  );
+
+  const revoked = await designer.call('revokeOtherSessions');
+  assert.equal(revoked.result.length, 1);
+  assert.equal((await laptop.call('fetchCabinetBootstrap')).status, 403, 'вход на другом устройстве закрыт');
+  assert.equal((await designer.call('fetchCabinetBootstrap')).status, 200, 'текущий вход жив');
+});
+
+test('битые адреса, cookie и чужие сайты не роняют сервер', async () => {
+  const badUrl = await fetch(`${BASE}/%E0%A4%A`);
+  assert.equal(badUrl.status, 400);
+  const badCookie = await fetch(`${BASE}/api/rpc/fetchCabinetBootstrap`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: 'lk_session=%E0%A4%A' },
+    body: '{"args":[]}',
+  });
+  assert.equal(badCookie.status, 403);
+  const foreign = await fetch(`${BASE}/api/rpc/fetchPortalCounts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+    body: '{"args":[]}',
+  });
+  assert.equal(foreign.status, 403, 'запрос с чужого сайта отклонён');
+  const same = await fetch(`${BASE}/api/rpc/fetchPortalCounts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: BASE },
+    body: '{"args":[]}',
+  });
+  assert.equal(same.status, 200);
+  if (fs.existsSync(path.join(ROOT, 'dist'))) {
+    const missing = await fetch(`${BASE}/assets/нет-такого.js`);
+    assert.equal(missing.status, 404, 'файл ресурса не подменяется страницей кабинета');
+    assert.equal(missing.headers.get('x-content-type-options'), null, 'простой текст без лишних заголовков не обязателен');
+    const index = await fetch(`${BASE}/какой-то-раздел`);
+    assert.equal(index.status, 200);
+    assert.equal(index.headers.get('x-content-type-options'), 'nosniff');
+  }
+  assert.equal((await fetch(`${BASE}/api/none`)).status, 404, 'сервер жив');
+});
+
+test('сброс пароля: код ограничен по попыткам, ответ одинаков для любой почты, старые входы закрываются', async () => {
+  const oldLogin = new Client();
+  assert.equal((await oldLogin.call('signInWithPassword', 'designer@bureau.test', 'пароль-проектировщика')).status, 200);
+
+  const known = await new Client().call('requestPasswordReset', 'designer@bureau.test');
+  const unknown = await new Client().call('requestPasswordReset', 'nobody@nowhere.test');
+  assert.equal(known.status, 200);
+  assert.equal(unknown.status, 200, 'по ответу нельзя узнать, есть ли такая почта');
+  assert.deepEqual(Object.keys(known.result).sort(), Object.keys(unknown.result).sort());
+  const code = lastMailCode();
+
+  for (let i = 0; i < 5; i++) {
+    const bad = await new Client().call('confirmPasswordReset', 'designer@bureau.test', '000000', 'новый-пароль-1');
+    assert.equal(bad.status, 400);
+  }
+  const locked = await new Client().call('confirmPasswordReset', 'designer@bureau.test', code, 'новый-пароль-1');
+  assert.equal(locked.status, 400, 'после пяти неверных попыток прежний код не работает');
+
+  await new Client().call('requestPasswordReset', 'designer@bureau.test');
+  const fresh = lastMailCode();
+  const done = await new Client().call('confirmPasswordReset', 'designer@bureau.test', fresh, 'новый-пароль-1');
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal((await oldLogin.call('fetchCabinetBootstrap')).status, 403, 'старые входы закрыты');
+  assert.equal((await new Client().call('signInWithPassword', 'designer@bureau.test', 'пароль-проектировщика')).status, 403);
+  assert.equal((await new Client().call('signInWithPassword', 'designer@bureau.test', 'новый-пароль-1')).status, 200);
+});
+
 test('выход завершает сессию', async () => {
   const out = await designer.call('signOut');
   assert.equal(out.status, 200);
   const boot = await designer.call('fetchCabinetBootstrap');
   assert.equal(boot.status, 403);
+});
+
+test('частые попытки входа ограничиваются', async () => {
+  let limited = 0;
+  for (let i = 0; i < 12; i++) {
+    const r = await new Client().call('signInWithPassword', 'designer@bureau.test', 'неверный-пароль-' + i);
+    if (r.status === 429) limited += 1;
+  }
+  assert.ok(limited >= 1, 'после 10 попыток с одного адреса сервер отвечает 429');
 });

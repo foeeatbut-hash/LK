@@ -30,6 +30,12 @@ import {
 } from './hvacCalculations';
 import { resolveProjectSettings } from './projectData';
 
+/** Число для вывода в тексте формул: десятичная запятая, как в остальном интерфейсе. */
+function ru(value: number, digits?: number): string {
+  const text = digits === undefined ? String(value) : value.toFixed(digits);
+  return text.replace('.', ',');
+}
+
 function deriveClimateRh(climate: ReturnType<typeof resolveProjectSettings>['climate']): {
   winterRh: number;
   summerRh: number;
@@ -1252,19 +1258,19 @@ export const CALC_PROGRAMS: CalcProgramDefinition[] = [
           id: 'f-velocity',
           title: 'Скорость воздуха v и число Рейнольдса Re',
           expression: 'v = L / (3600 · F); Re = v · dэ / ν',
-          substituted: `${airflow.toLocaleString('ru-RU')} / (3600 · ${res.crossSectionM2}); Re = ${res.reynolds.toLocaleString('ru-RU')}`,
-          resultText: `${res.actualVelocityMs} м/с (Pд = ${res.dynamicPressurePa} Па)`,
+          substituted: `${airflow.toLocaleString('ru-RU')} / (3600 · ${ru(res.crossSectionM2)}); Re = ${res.reynolds.toLocaleString('ru-RU')}`,
+          resultText: `${ru(res.actualVelocityMs)} м/с (Pд = ${ru(res.dynamicPressurePa)} Па)`,
           note:
             shape === 'rectangular'
-              ? `F = ${(widthMm / 1000).toFixed(2)} × ${(heightMm / 1000).toFixed(2)} = ${res.crossSectionM2} м², dэ = 2ab/(a+b) = ${res.equivalentDiameterMm} мм`
-              : `F = π·(${(diameterMm / 1000).toFixed(3)})²/4 = ${res.crossSectionM2} м², dэ = ${res.equivalentDiameterMm} мм`,
+              ? `F = ${ru(widthMm / 1000, 2)} × ${ru(heightMm / 1000, 2)} = ${ru(res.crossSectionM2)} м², dэ = 2ab/(a+b) = ${res.equivalentDiameterMm} мм`
+              : `F = π·(${ru(diameterMm / 1000, 3)})²/4 = ${ru(res.crossSectionM2)} м², dэ = ${res.equivalentDiameterMm} мм`,
         },
         {
           id: 'f-friction',
           title: 'Коэффициент трения λ (Альтшуль) и удельные потери R',
           expression: 'λ = 0,11 · (Δ/dэ + 68/Re)^0,25; R = (λ / dэ) · Pд',
-          substituted: `λ = ${res.lambda} (Δ = ${res.roughnessMm} мм); R = (${res.lambda} / ${(res.equivalentDiameterMm / 1000).toFixed(3)}) · ${res.dynamicPressurePa}`,
-          resultText: `${res.specificFrictionPaPerM} Па/м (R·l = ${res.frictionTotalPa} Па)`,
+          substituted: `λ = ${ru(res.lambda)} (Δ = ${res.roughnessMm} мм); R = (${ru(res.lambda)} / ${ru(res.equivalentDiameterMm / 1000, 3)}) · ${ru(res.dynamicPressurePa)}`,
+          resultText: `${ru(res.specificFrictionPaPerM)} Па/м (R·l = ${ru(res.frictionTotalPa)} Па)`,
           note: `${DUCT_MATERIAL_META[material].label}, воздух 20 °C (ρ = 1,2 кг/м³, ν = 15,06·10⁻⁶ м²/с).`,
         },
         {
@@ -1272,8 +1278,8 @@ export const CALC_PROGRAMS: CalcProgramDefinition[] = [
           title: 'Местные потери Z и итоговый напор Pсв',
           expression: 'Z = Σζ · Pд; Pсв = (R·l + Z + ΣΔPэл) · (1 + запас)',
           substituted: aeroNetwork
-            ? `Магистраль по участкам: ${aeroNetwork.mainSectionsPa} Па + элементы ${aeroNetwork.elementsPa} Па → × ${(1 + reserveRule.value / 100).toFixed(2)}`
-            : `Z = ${sumZeta} · ${res.dynamicPressurePa} = ${res.localLossPa} Па; (${res.frictionTotalPa} + ${res.localLossPa} + ${elementsDpPa}) · ${(1 + reserveRule.value / 100).toFixed(2)}`,
+            ? `Магистраль по участкам: ${aeroNetwork.mainSectionsPa} Па + элементы ${aeroNetwork.elementsPa} Па → × ${ru(1 + reserveRule.value / 100, 2)}`
+            : `Z = ${sumZeta} · ${ru(res.dynamicPressurePa)} = ${ru(res.localLossPa)} Па; (${ru(res.frictionTotalPa)} + ${ru(res.localLossPa)} + ${elementsDpPa}) · ${ru(1 + reserveRule.value / 100, 2)}`,
           resultText: `${pressureWithReservePa} Па (сеть ${networkNetPa} Па)`,
         },
       ];
