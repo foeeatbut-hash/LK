@@ -29,6 +29,8 @@ export default defineConfig(() => {
     }],
     resolve: {
       alias: {
+      '@veza/core': path.resolve(__dirname, '../../packages/core/src/index.ts'),
+      '@veza/selection': path.resolve(__dirname, '../../packages/selection/src/index.ts'),
         '@': path.resolve(__dirname, '.'),
       },
     },

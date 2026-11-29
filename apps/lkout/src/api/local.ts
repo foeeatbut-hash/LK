@@ -51,6 +51,7 @@ import { buildUnifiedProjectPositions } from '../utils/equipmentDocuments';
 import { ApiError, runMockRequest } from './client';
 import { eventLog } from './events';
 import { getDb, resetMockDb } from './mockDb';
+import { applyTransition, canApproveVersion, type ResultVersion } from '@veza/core';
 import { can, isVezaStaff } from './permissions';
 import { pickActor } from './runtime';
 
@@ -2469,3 +2470,133 @@ export async function createKpRequestFromSpec(
 }
 
 
+
+// Приёмка и возврат опубликованной версии результата заявки проектировщиком (R08).
+export async function approveResult(
+  requestId: string,
+  versionNumber: number,
+  actor?: UserProfile,
+): Promise<{ id: string; status: 'approved'; approvedVersion: number }> {
+  return runMockRequest('приёмка результата заявки', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const req = db.requests.find((r) => r.id === requestId) as (SelectionRequest & {
+      coreStatus?: string;
+      resultVersions?: ResultVersion[];
+      approvedVersion?: number;
+      statusHistory?: Array<{ at: number; status: string }>;
+    }) | undefined;
+    if (!req) throw new ApiError('NOT_FOUND', 'Заявка не найдена.');
+    const proj = findProject(req.projectId);
+    if (!can(user, 'request:write', proj)) throw new ApiError('FORBIDDEN', 'Нет прав на эту заявку.');
+    const versions = req.resultVersions ?? [];
+    const latest = versions[versions.length - 1];
+    if (!latest || latest.n !== versionNumber) {
+      throw new ApiError('VALIDATION', 'Принять можно только последнюю опубликованную версию результата.');
+    }
+    const approveCheck = canApproveVersion(latest);
+    if (!approveCheck.ok) {
+      throw new ApiError('VALIDATION', approveCheck.reason ?? 'Есть позиции, которые ещё ждут ответа');
+    }
+    const nowIso = new Date().toISOString();
+    const tr = applyTransition(
+      { requestId: req.id, projectId: req.projectId, status: (req.coreStatus ?? req.status) as any, updatedAt: req.updatedAt },
+      { to: 'approved', actor: { id: user.id, role: 'designer' }, at: nowIso, payload: { version: versionNumber } },
+    );
+    if (!tr.ok) throw new ApiError('VALIDATION', tr.message);
+    req.coreStatus = 'approved';
+    (req as { status: string }).status = 'approved';
+    req.approvedVersion = versionNumber;
+    req.updatedAt = nowIso;
+    if (Array.isArray(req.statusHistory)) req.statusHistory.push({ at: Date.now(), status: 'approved' });
+    eventLog.record({
+      actor: user,
+      projectId: req.projectId,
+      entityKind: 'request',
+      entityId: req.id,
+      action: 'result.approved',
+      summary: `Принят результат «Изм. ${versionNumber}» по заявке ${req.code || req.id}`,
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+    return { id: req.id, status: 'approved', approvedVersion: versionNumber };
+  });
+}
+
+export async function returnResult(
+  requestId: string,
+  versionNumber: number,
+  comments: Array<{ positionId?: string; text: string }>,
+  actor?: UserProfile,
+): Promise<{ id: string; status: 'returned'; version: number }> {
+  return runMockRequest('возврат результата заявки', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const req = db.requests.find((r) => r.id === requestId) as (SelectionRequest & {
+      coreStatus?: string;
+      resultVersions?: ResultVersion[];
+      statusHistory?: Array<{ at: number; status: string }>;
+    }) | undefined;
+    if (!req) throw new ApiError('NOT_FOUND', 'Заявка не найдена.');
+    const proj = findProject(req.projectId);
+    if (!can(user, 'request:write', proj)) throw new ApiError('FORBIDDEN', 'Нет прав на эту заявку.');
+    const cleanComments = Array.isArray(comments)
+      ? comments.filter((c) => typeof c?.text === 'string' && c.text.trim().length > 0)
+      : [];
+    if (cleanComments.length === 0) {
+      throw new ApiError('VALIDATION', 'Для возврата результата нужен хотя бы один комментарий.');
+    }
+    const versions = req.resultVersions ?? [];
+    const latest = versions[versions.length - 1];
+    if (!latest || latest.n !== versionNumber) {
+      throw new ApiError('VALIDATION', 'Вернуть можно только последнюю опубликованную версию результата.');
+    }
+    const nowIso = new Date().toISOString();
+    const tr = applyTransition(
+      { requestId: req.id, projectId: req.projectId, status: (req.coreStatus ?? req.status) as any, updatedAt: req.updatedAt },
+      { to: 'returned', actor: { id: user.id, role: 'designer' }, at: nowIso, payload: { version: versionNumber } },
+    );
+    if (!tr.ok) throw new ApiError('VALIDATION', tr.message);
+    req.coreStatus = 'returned';
+    (req as { status: string }).status = 'returned';
+    req.turn = 'veza';
+    req.updatedAt = nowIso;
+    if (Array.isArray(req.statusHistory)) req.statusHistory.push({ at: Date.now(), status: 'returned' });
+
+    let thread = db.threads.find((t) => t.projectId === req.projectId);
+    if (!thread) {
+      thread = {
+        id: `thr-${req.projectId}`,
+        projectId: req.projectId,
+        title: req.title || 'Переписка по заявке',
+        topic: 'Заявка',
+        unreadCount: 0,
+        updatedAt: nowIso,
+        messages: [],
+      } as any;
+      db.threads.push(thread!);
+    }
+    for (const c of cleanComments) {
+      thread!.messages.push({
+        id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        authorId: user.id,
+        authorName: user.name,
+        authorRole: user.role,
+        text: c.positionId ? `[Позиция ${c.positionId}] ${c.text.trim()}` : c.text.trim(),
+        createdAt: nowIso,
+      } as any);
+    }
+    thread!.updatedAt = nowIso;
+    eventLog.record({
+      actor: user,
+      projectId: req.projectId,
+      entityKind: 'request',
+      entityId: req.id,
+      action: 'result.returned',
+      summary: `Возврат результата «Изм. ${versionNumber}» с замечаниями (${cleanComments.length})`,
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+    return { id: req.id, status: 'returned', version: versionNumber };
+  });
+}

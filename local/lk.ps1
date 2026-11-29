@@ -86,7 +86,8 @@ function Assert-Node {
   if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
     throw 'Не найден Node.js. Установите Node.js 22 или новее с nodejs.org и запустите снова.'
   }
-  $major = [int]((& node -p 'process.versions.node.split(".")[0]') | Out-String).Trim()
+  $ver = ((& node -v) | Out-String).Trim()
+  $major = if ($ver -match '^v?(\d+)') { [int]$Matches[1] } else { 0 }
   if ($major -lt 22) { throw "Нужен Node.js 22 или новее, а установлен $major." }
 }
 
@@ -223,17 +224,20 @@ function Start-App([string]$Name) {
   Ensure-Dir $LogRoot
   $log = Join-Path $LogRoot ('server-' + $Name + '.log')
   $env:PORT = [string]$port
+  $env:SERVICE_KEYS_FILE = Join-Path $DataRoot 'service-keys.json'
   if ($Name -eq 'lkout') {
     $env:LK_DATA_DIR = $data
     $env:LK_HOST = '127.0.0.1'
     $env:LK_PUBLIC_URL = "http://localhost:$port"
     $env:APP_URL = "http://localhost:$port"
+    $env:LKIN_URL = "http://127.0.0.1:$($AppInfo.lkin.Port)"
   } else {
     $env:NODE_ENV = 'production'
     $env:LKIN_DATA_DIR = $data
     $env:LKIN_DB = 'sqlite'
     # Только этот компьютер: без запроса брандмауэра и без входа из сети.
     $env:FLUX_LISTEN_HOST = '127.0.0.1'
+    $env:LKOUT_URL = "http://127.0.0.1:$($AppInfo.lkout.Port)"
   }
   Write-Step "Запуск $($info.Name)"
   $p = Start-Process -FilePath 'cmd.exe' -ArgumentList "/d /c cd /d `"$dir`" && npm start > `"$log`" 2>&1" -WindowStyle Hidden -PassThru
@@ -364,8 +368,10 @@ function New-Invite {
 $names = Get-AppNames $App
 switch ($Command) {
   'open' {
-    Prepare-Apps $names
-    foreach ($n in $names) { Start-App $n }
+    # После R01 кабинет LKOUT берёт файлы и переписку у LKIN, поэтому ярлык LKOUT поднимает оба сервера.
+    $toRun = if ($App -eq 'lkout') { @('lkin', 'lkout') } else { $names }
+    Prepare-Apps $toRun
+    foreach ($n in $toRun) { Start-App $n }
     foreach ($n in $names) { Start-Process ("http://localhost:" + $AppInfo[$n].Port + "/") }
   }
   'start' { Prepare-Apps $names; foreach ($n in $names) { Start-App $n } }

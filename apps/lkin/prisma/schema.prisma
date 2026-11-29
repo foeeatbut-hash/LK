@@ -58,6 +58,10 @@ model Project {
   status      String   @default("ACTIVE")
   /// Служебный проект: общий диск. В списке проектов не показывается
   system      Boolean  @default(false)
+  origin          String   @default("internal")
+  externalId      String?  @unique
+  externalOrgId   String?
+  externalOrgName String?
   createdAt   DateTime @default(now())
 
   folders          Folder[]
@@ -710,15 +714,41 @@ model ChatGroup {
   projectId   String?
   project     Project?      @relation("ProjectGroups", fields: [projectId], references: [id], onDelete: Cascade)
   members     User[]        @relation("GroupMembers")
+  kind        String        @default("group")
   messages    ChatMessage[] @relation("GroupMessages")
+  topics      ChatTopic[]   @relation("GroupTopics")
   createdAt   DateTime      @default(now())
 }
 
+
+model ChatTopic {
+  id            String        @id @default(uuid())
+  groupId       String
+  group         ChatGroup     @relation("GroupTopics", fields: [groupId], references: [id], onDelete: Cascade)
+  kind          String
+  departmentId  String?
+  requestId     String?
+  requestNumber Int?
+  title         String
+  hashtag       String
+  visibility    String        @default("veza_only")
+  closedAt      DateTime?
+  order         Int           @default(0)
+  createdAt     DateTime      @default(now())
+  messages      ChatMessage[] @relation("TopicMessages")
+
+  @@unique([groupId, hashtag])
+  @@index([groupId, order])
+  @@index([requestId])
+}
 model ChatMessage {
   id              String            @id @default(uuid())
   content         String
   guideRequest    Boolean           @default(false)
   createdAt       DateTime          @default(now())
+  topicId         String?
+  topic           ChatTopic?        @relation("TopicMessages", fields: [topicId], references: [id], onDelete: SetNull)
+  internal        Boolean           @default(false)
   senderId        String
   sender          User              @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
   receiverId      String?

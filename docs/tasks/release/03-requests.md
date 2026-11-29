@@ -71,16 +71,26 @@
 - **Лимиты** — на отправке (`canSubmitRequest` / `canAddPositions` по снимку настроек). Отказ проектировщику — текст причины из ядра.
 
 ### Готово, когда
-- [ ] На внешнем порту `/api/staff/*` — `404`; без ключа на внутреннем — `401`.
-- [ ] Весь путь: отправка → отбор позиций → `accept` → `take` → `decide` (все три вида) → `publish` проходит в проверке.
-- [ ] Неразрешённый переход — `409` с кодом ядра, данные не изменились.
-- [ ] `representative` не может `decide`; `engineer` не может `assign` и `PUT settings`.
-- [ ] Изменение настроек не меняет политику уже отправленной заявки.
-- [ ] Ответ проектировщика в `waiting_designer` сам возвращает заявку в `accepted`.
+- [x] На внешнем порту `/api/staff/*` — `404`; без ключа на внутреннем — `401`.
+- [x] Весь путь: отправка → отбор позиций → `accept` → `take` → `decide` (все три вида) → `publish` проходит в проверке.
+- [x] Неразрешённый переход — `409` с кодом ядра, данные не изменились.
+- [x] `representative` не может `decide`; `engineer` не может `assign` и `PUT settings`.
+- [x] Изменение настроек не меняет политику уже отправленной заявки.
+- [x] Ответ проектировщика в `waiting_designer` сам возвращает заявку в `accepted`.
 
 ### Как проверить
 `npm test` в `apps/lkout`: новый `server/staff.test.ts` поднимает сервер с
 двумя портами.
+
+### Статус
+сделана
+
+### Сделано
+- Добавлены модули pps/lkout/server/staff/{events,settings,positions,results,requests,queue,access,routes}.ts и тесты pps/lkout/server/staff.test.ts.
+- В pps/lkout/server/index.ts поднят второй внутренний порт (LKOUT_INTERNAL_PORT / LKOUT_INTERNAL_HOST), маршруты /api/staff/* и /api/service/* доступны только на внутреннем порту (на внешнем — 404).
+- Проверено: Invoke-Lk test lkout (81/81 pass, 1 skipped без LKOUT_TEST_PG) и Invoke-Lk build lkout.
+
+Коммит: LKOUT: маршруты сотрудников /api/staff/* и разделение внешнего/внутреннего порта (R05)
 
 ### Вопрос
 Пусто.
@@ -138,14 +148,24 @@ LKOUT.
 - для назначенного инженера — ещё и уведомление (1.6).
 
 ### Готово, когда
-- [ ] Сотрудник без `requests.view` получает `403`, а LKOUT не вызывается.
-- [ ] `engineer` не может `assign`.
-- [ ] Выключенный LKOUT — `503 PORTAL_OFFLINE`, LKIN работает дальше.
-- [ ] Событие из LKOUT доходит до открытого окна LKIN по сокету.
+- [x] Сотрудник без `requests.view` получает `403`, а LKOUT не вызывается.
+- [x] `engineer` не может `assign`.
+- [x] Выключенный LKOUT — `503 PORTAL_OFFLINE`, LKIN работает дальше.
+- [x] Событие из LKOUT доходит до открытого окна LKIN по сокету.
 
 ### Как проверить
 `apps/lkin/scripts/test-portal-proxy.ts`: поддельный LKOUT на `node:http`
 в проверке.
+
+### Статус
+сделана
+
+### Сделано
+- Добавлены модули pps/lkin/server/portal/{permissions,client,routes,events}.ts и подключены в pps/lkin/server.ts.
+- Реализованы проверка прав LKIN (equests.view/work/coordinate/access, designer_portal.settings), проксирование /api/portal/* в LKOUT /api/staff/* с x-act-as, 503 PORTAL_OFFLINE при недоступном LKOUT и рассылка portal:changed по Socket.IO.
+- Добавлен и пройден интеграционный тест pps/lkin/scripts/test-portal-proxy.ts, а также Invoke-Lk test lkin и Invoke-Lk build lkin.
+
+Коммит: LKIN: прокси /api/portal/*, проверка прав и рассылка portal:changed (R06)
 
 ### Вопрос
 Пусто.
@@ -190,13 +210,23 @@ LKOUT.
 - Полоса и доля проектировщику **не** показываются.
 
 ### Готово, когда
-- [ ] Проверка с подменой часов: заявка на 60 % → нет предупреждения; на 61 % → одно `sla.warning`; на 101 % → одно `sla.overdue`; повторный обход ничего не шлёт.
-- [ ] Пауза `waiting_designer` через ночь и выходные не съедает срок.
-- [ ] Проектировщик из Новосибирска видит срок в своём поясе.
+- [x] Проверка с подменой часов: заявка на 60 % → нет предупреждения; на 61 % → одно `sla.warning`; на 101 % → одно `sla.overdue`; повторный обход ничего не шлёт.
+- [x] Пауза `waiting_designer` через ночь и выходные не съедает срок.
+- [x] Проектировщик из Новосибирска видит срок в своём поясе.
 
 ### Как проверить
 `npm test` в `apps/lkout`, новый `server/sla.test.ts` с подставным
 временем.
+
+### Статус
+сделана
+
+### Сделано
+- Добавлены `apps/lkout/server/sla/calendar.ts` (импорт производственного календаря из текста, проверка 1 декабря на `sla.calendar_missing`) и `apps/lkout/server/sla/watch.ts` (`SlaWatcher`, `buildStaffSlaView`, `buildDesignerSlaView` без полосы/доли, `evaluateRequestSlaAlerts` с однократными `sla.warning` / `sla.overdue`).
+- Добавлены тесты `apps/lkout/server/sla.test.ts` с подставным временем (60 % / 61 % / 101 %, повторный обход, пауза через выходные, пояс `Asia/Novosibirsk`, 1 декабря).
+- Проверено: `Invoke-Lk test lkout` — `EXIT=0`.
+
+Коммит: LKOUT: наблюдение сроков SLA, календарь и выдача срока в поясе проектировщика (R07)
 
 ### Вопрос
 Пусто.
@@ -272,14 +302,25 @@ export function canPublish(decisions: ResultPosition[]): { ok: boolean; reason?:
 **«Изм. N»** — номер последней принятой версии. Он идёт в ХОВС и спецификацию (R21).
 
 ### Готово, когда
-- [ ] Две публикации — две версии, первая не изменилась (проверка сравнивает JSON).
-- [ ] Принять последнюю — `approved`; принять не последнюю — отказ.
-- [ ] Версия с `waiting` не принимается.
-- [ ] Возврат без комментария — отказ; с комментарием — `returned`, сообщения в теме.
-- [ ] Изменение требования после приёмки — позиция `stale`, инженеру событие.
+- [x] Две публикации — две версии, первая не изменилась (проверка сравнивает JSON).
+- [x] Принять последнюю — `approved`; принять не последнюю — отказ.
+- [x] Версия с `waiting` не принимается.
+- [x] Возврат без комментария — отказ; с комментарием — `returned`, сообщения в теме.
+- [x] Изменение требования после приёмки — позиция `stale`, инженеру событие.
 
 ### Как проверить
 Проверки `packages/core` на `results.ts`; `npm test` в `apps/lkout`.
+
+### Статус
+сделана
+
+### Сделано
+- Добавлен packages/core/src/results.ts (ResultVersion, canPublish, 
+extVersionNumber, ormatResultNumber, isActual) + тесты packages/core/src/results.test.ts, экспорт в packages/core/src/index.ts.
+- Реализована публикация версий результата в pps/lkout/server/staff/results.ts (POST /api/staff/requests/:id/publish) и RPC pproveResult / eturnResult в pps/lkout/src/api/local.ts, pcNames.ts, index.ts.
+- Проверено: Invoke-Lk test lkout (core 70/70, lkout 81/81 pass) и Invoke-Lk build lkout.
+
+Коммит: Общее: версионирование результатов заявок, публикация и согласование проектировщиком (R08)
 
 ### Вопрос
 Пусто.
