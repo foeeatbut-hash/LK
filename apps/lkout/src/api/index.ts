@@ -30,6 +30,14 @@ export const updateRequest: Fn<'updateRequest'> = (...args) => rpc('updateReques
 export const deleteRequest: Fn<'deleteRequest'> = (...args) => rpc('deleteRequest', args);
 export const sendMessage: Fn<'sendMessage'> = (...args) => rpc('sendMessage', args);
 export const markThreadRead: Fn<'markThreadRead'> = (...args) => rpc('markThreadRead', args);
+export const postChatMessage: Fn<'postChatMessage'> = (...args) => rpc('postChatMessage', args);
+export const fetchChatMessages: Fn<'fetchChatMessages'> = (...args) => rpc('fetchChatMessages', args);
+export const editChatMessage: Fn<'editChatMessage'> = (...args) => rpc('editChatMessage', args);
+export const deleteChatMessage: Fn<'deleteChatMessage'> = (...args) => rpc('deleteChatMessage', args);
+export const pinChatMessage: Fn<'pinChatMessage'> = (...args) => rpc('pinChatMessage', args);
+export const markChatRead: Fn<'markChatRead'> = (...args) => rpc('markChatRead', args);
+export const searchChat: Fn<'searchChat'> = (...args) => rpc('searchChat', args);
+export const fetchChatFile: Fn<'fetchChatFile'> = (...args) => rpc('fetchChatFile', args);
 export const markNotificationRead: Fn<'markNotificationRead'> = (...args) => rpc('markNotificationRead', args);
 export const dismissNotification: Fn<'dismissNotification'> = (...args) => rpc('dismissNotification', args);
 export const markAllNotificationsRead: Fn<'markAllNotificationsRead'> = (...args) => rpc('markAllNotificationsRead', args);

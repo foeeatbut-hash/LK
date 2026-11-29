@@ -49,6 +49,8 @@ import {
 } from '../utils/selectionValidation';
 import { buildUnifiedProjectPositions } from '../utils/equipmentDocuments';
 import { ApiError, runMockRequest } from './client';
+import * as chat from './chat';
+import type { ChatFileInput, ChatPageResult, ChatSearchHit } from './chat';
 import { eventLog } from './events';
 import { getDb, resetMockDb } from './mockDb';
 import { can, isVezaStaff } from './permissions';
@@ -175,7 +177,10 @@ function buildMessageSnapshots(
   const out: RawCabinetMessageSnapshot[] = [];
 
   for (const thread of threads) {
-    const lastMsg = thread.messages[thread.messages.length - 1];
+    // Последнее живое сообщение: удалённые и служебные строки в уведомление не идут.
+    const lastMsg = [...thread.messages]
+      .reverse()
+      .find((m) => !m.deletedAt && m.kind !== 'system');
     if (!lastMsg) continue;
     const proj = projects.find((p) => p.id === thread.projectId);
     const objShort = proj?.shortName || proj?.name || 'Проект';
@@ -201,9 +206,9 @@ function buildMessageSnapshots(
       authorRole: lastMsg.authorRole || (isVeza ? thread.vezaRole : 'Проектировщик'),
       isVezaSpecialist: isVeza,
       whenIso: lastMsg.timestamp,
-      text: lastMsg.text,
-      hasAttachment: Boolean(lastMsg.attachment),
-      attachment: lastMsg.attachment?.label,
+      text: lastMsg.text || (lastMsg.attachments?.[0] ?? lastMsg.attachment)?.label || '',
+      hasAttachment: Boolean(lastMsg.attachments?.length || lastMsg.attachment),
+      attachment: (lastMsg.attachments?.[0] ?? lastMsg.attachment)?.label,
     });
   }
 
@@ -276,7 +281,9 @@ function buildNotificationBundle(user: UserProfile) {
   const visibleProjectIds = new Set(visibleProjects.map((p) => p.id));
 
   const visibleRequests = db.requests.filter((r) => visibleProjectIds.has(r.projectId));
-  const visibleThreads = db.threads.filter((t) => visibleProjectIds.has(t.projectId));
+  const visibleThreads = chat.listThreadsForViewer(db, user).filter((t) =>
+    visibleProjectIds.has(t.projectId),
+  );
 
   const payload = {
     requests: visibleRequests.map((r) => buildRequestSnapshot(r, visibleProjects)),
@@ -315,14 +322,7 @@ export async function fetchCabinetBootstrap(actor?: UserProfile): Promise<Cabine
     const requirements = db.requirements.filter((r) => projectIds.has(r.projectId));
     const positions = db.positions.filter((p) => projectIds.has(p.projectId));
     const requests = db.requests.filter((r) => projectIds.has(r.projectId));
-    const threads = db.threads
-      .filter((t) => projectIds.has(t.projectId))
-      .map((t) => ({
-        ...t,
-        messages: t.messages.filter(
-          (m) => !m.internal || can(user, 'internal_note:read'),
-        ),
-      }));
+    const threads = chat.listThreadsForViewer(db, user).filter((t) => projectIds.has(t.projectId));
 
     const events = eventLog.listVisible(user, {
       resolveProject: findProject,
@@ -417,7 +417,7 @@ export async function fetchPortalCounts(
     const drafts = db.requests.filter(
       (r) => visibleProjectIds.has(r.projectId) && r.status === 'draft',
     ).length;
-    const unread = db.threads
+    const unread = chat.listThreadsForViewer(db, user)
       .filter((t) => visibleProjectIds.has(t.projectId))
       .reduce((acc, t) => acc + t.unreadCount, 0);
     return {
@@ -1431,62 +1431,153 @@ export async function sendMessage(
   threadId: string,
   text: string,
   attachment?: ChatAttachment,
-  options?: { internal?: boolean },
+  options?: { internal?: boolean; clientId?: string; replyToId?: string; mentions?: string[] },
   actor?: UserProfile,
 ): Promise<ChatThread> {
   return runMockRequest('отправка сообщения', () => {
     const db = getDb();
     const user = resolveUser(actor);
-    const thread = db.threads.find((t) => t.id === threadId);
-    if (!thread) {
-      throw new ApiError('NOT_FOUND', `Диалог ${threadId} не найден.`);
-    }
+    const res = sendThroughChat(db, user, threadId, {
+      text,
+      attachments: attachment ? [attachment] : undefined,
+      ...options,
+    });
+    const thread = db.threads.find((t) => t.id === res.threadId);
+    return clone(chat.threadForViewer(db, thread as ChatThread, user));
+  });
+}
 
-    const proj = findProject(thread.projectId);
-    if (!can(user, 'project:read', proj)) {
-      throw new ApiError('FORBIDDEN', 'Нет доступа к этому проекту.');
-    }
-
-    const internal = Boolean(options?.internal);
-    if (internal && !can(user, 'internal_note:write')) {
-      throw new ApiError('FORBIDDEN', 'Внутренние заметки доступны только сотрудникам ВЕЗА.');
-    }
-
-    const nowIso = new Date().toISOString();
-    const senderIsVeza = isVezaStaff(user);
-    const msg: ChatMessage = {
-      id: `m-${Date.now()}`,
-      sender: senderIsVeza ? 'veza' : 'user',
-      authorId: user.id,
-      authorName: user.name,
-      authorInitials: user.initials,
-      authorRole: user.roleLabel,
-      timestamp: nowIso,
-      text: text.trim(),
-      attachment,
-      internal,
-    };
-
-    thread.messages.push(msg);
-    thread.updatedAt = nowIso;
-    thread.unreadCount = 0;
-    thread.turn = internal ? thread.turn : senderIsVeza ? 'designer' : 'veza';
-
+function sendThroughChat(
+  db: ReturnType<typeof getDb>,
+  user: UserProfile,
+  threadId: string,
+  input: Parameters<typeof chat.postChatMessage>[3],
+): ChatPageResult & { threadId: string } {
+  const res = chat.postChatMessage(db, user, threadId, input, Date.now());
+  const thread = db.threads.find((t) => t.id === threadId) as ChatThread;
+  const sent = res.messages[0];
+  if (!res.duplicate && sent) {
     eventLog.record({
       actor: user,
       projectId: thread.projectId,
       entityKind: 'message',
-      entityId: msg.id,
-      action: internal ? 'message.internal_note' : 'message.sent',
-      summary: internal
+      entityId: sent.id,
+      action: input.internal ? 'message.internal_note' : 'message.sent',
+      summary: input.internal
         ? `Внутренняя заметка ВЕЗА в «${thread.subject}»`
         : `${user.name}: сообщение в «${thread.subject}»`,
-      after: { threadId: thread.id, hasAttachment: Boolean(attachment) },
-      visibility: internal ? 'veza_only' : 'all',
+      after: { threadId: thread.id, hasAttachment: Boolean(sent.attachments?.length) },
+      visibility: input.internal ? 'veza_only' : 'all',
       resolutionLevel: 'engineer',
     });
+  }
+  return { ...res, threadId };
+}
 
-    return clone(thread);
+/** Новое сообщение в тему. Тот же `clientId` — то же сообщение, без дубля. */
+export async function postChatMessage(
+  threadId: string,
+  input: {
+    text: string;
+    clientId?: string;
+    replyToId?: string;
+    mentions?: string[];
+    attachments?: ChatAttachment[];
+    files?: ChatFileInput[];
+  },
+  actor?: UserProfile,
+): Promise<ChatPageResult> {
+  return runMockRequest('отправка сообщения', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    // Внутренние заметки — не через этот вход: клиент кабинета их не пишет.
+    const { text, clientId, replyToId, mentions, attachments, files } = input;
+    return clone(sendThroughChat(db, user, threadId, { text, clientId, replyToId, mentions, attachments, files }));
+  });
+}
+
+export async function fetchChatMessages(
+  threadId: string,
+  query: {
+    beforeSeq?: number;
+    afterSeq?: number;
+    sinceRev?: number;
+    aroundSeq?: number;
+    limit?: number;
+  } = {},
+  actor?: UserProfile,
+): Promise<ChatPageResult> {
+  return runMockRequest('загрузка переписки', () => {
+    const db = getDb();
+    return clone(chat.fetchChatPage(db, resolveUser(actor), threadId, query ?? {}, Date.now()));
+  });
+}
+
+export async function editChatMessage(
+  threadId: string,
+  messageId: string,
+  text: string,
+  actor?: UserProfile,
+): Promise<ChatPageResult> {
+  return runMockRequest('правка сообщения', () => {
+    const db = getDb();
+    return clone(chat.editChatMessage(db, resolveUser(actor), threadId, messageId, text, Date.now()));
+  });
+}
+
+export async function deleteChatMessage(
+  threadId: string,
+  messageId: string,
+  actor?: UserProfile,
+): Promise<ChatPageResult> {
+  return runMockRequest('удаление сообщения', () => {
+    const db = getDb();
+    return clone(chat.deleteChatMessage(db, resolveUser(actor), threadId, messageId, Date.now()));
+  });
+}
+
+export async function pinChatMessage(
+  threadId: string,
+  messageId: string,
+  pinned: boolean,
+  actor?: UserProfile,
+): Promise<ChatPageResult> {
+  return runMockRequest('закрепление сообщения', () => {
+    const db = getDb();
+    return clone(chat.pinChatMessage(db, resolveUser(actor), threadId, messageId, pinned, Date.now()));
+  });
+}
+
+/** Отметить прочитанным до `upToSeq` (без него — всю тему). Отметка только растёт. */
+export async function markChatRead(
+  threadId: string,
+  upToSeq?: number,
+  actor?: UserProfile,
+): Promise<ChatPageResult> {
+  return runMockRequest('прочтение диалога', () => {
+    const db = getDb();
+    return clone(chat.markChatRead(db, resolveUser(actor), threadId, upToSeq, Date.now()));
+  });
+}
+
+export async function searchChat(
+  query: string,
+  threadId?: string,
+  actor?: UserProfile,
+): Promise<ChatSearchHit[]> {
+  return runMockRequest('поиск по переписке', () => {
+    const db = getDb();
+    return clone(chat.searchChatMessages(db, resolveUser(actor), query, threadId));
+  });
+}
+
+export async function fetchChatFile(
+  fileId: string,
+  actor?: UserProfile,
+): Promise<{ name: string; mime: string; size: number; dataBase64: string }> {
+  return runMockRequest('загрузка вложения', () => {
+    const db = getDb();
+    return chat.getChatFile(db, resolveUser(actor), fileId);
   });
 }
 
@@ -1499,9 +1590,8 @@ export async function markThreadRead(
     const user = resolveUser(actor);
     const thread = db.threads.find((t) => t.id === threadId);
     if (!thread) return;
-    const proj = findProject(thread.projectId);
-    if (!can(user, 'project:read', proj)) return;
-    thread.unreadCount = 0;
+    if (!can(user, 'project:read', findProject(thread.projectId))) return;
+    chat.markAllRead(db, user, thread);
   });
 }
 
@@ -1523,7 +1613,9 @@ export async function markNotificationRead(
     const target = item.target;
     if (target.screen === 'chat') {
       const thread = db.threads.find((t) => t.id === target.ch);
-      if (thread) thread.unreadCount = 0;
+      if (thread && can(user, 'project:read', findProject(thread.projectId))) {
+        chat.markAllRead(db, user, thread);
+      }
     }
 
     const bundle = buildNotificationBundle(user);
@@ -1578,7 +1670,7 @@ export async function markAllNotificationsRead(
     );
     for (const thread of db.threads) {
       if (visibleProjectIds.has(thread.projectId)) {
-        thread.unreadCount = 0;
+        chat.markAllRead(db, user, thread);
       }
     }
 
@@ -2173,10 +2265,11 @@ export async function reviewEquipmentPosition(
 
     // Feedback loop: post a message in the project's chat thread so designer gets immediate notification
     if (input.decision !== 'in_review') {
-      const projThread = db.threads.find((t) => t.projectId === nextPos.projectId);
+      const projThread =
+        db.threads.find((t) => t.projectId === nextPos.projectId && !t.requestId) ??
+        db.threads.find((t) => t.projectId === nextPos.projectId);
       if (projThread) {
-        projThread.messages.push({
-          id: `msg-ver-${Date.now()}`,
+        chat.appendThreadMessage(projThread, {
           sender: 'veza',
           authorId: user.id,
           authorName: user.name,
@@ -2185,8 +2278,6 @@ export async function reviewEquipmentPosition(
           timestamp: nowIso,
           text: `${actionSummary}.${nextPos.verificationRecord?.rejectionHint ? ` Рекомендация: ${nextPos.verificationRecord.rejectionHint}` : ''}`,
         });
-        projThread.updatedAt = nowIso;
-        projThread.unreadCount += 1;
         projThread.turn = 'designer';
       }
     }

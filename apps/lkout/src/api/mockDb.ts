@@ -56,6 +56,8 @@ export interface MockDbState {
   positions: EquipmentPosition[];
   requests: SelectionRequest[];
   threads: ChatThread[];
+  /** Вложения переписки: id файла -> содержимое (см. api/chat.ts). */
+  chatFiles?: Record<string, import('./chat').ChatFileRecord>;
   /** Per-user server-side read revisions for notifications: userId -> (baseKey -> revisionKey) */
   notificationReadByUser: Record<string, Record<string, string>>;
   /** Per-user server-side dismissed revisions for notifications: userId -> (baseKey -> revisionKey) */
