@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   PSY,
   airDensityKgM3,
+  airKinematicViscosityM2s,
+  waterProperties,
   calculateAeroNetwork,
   calculateAirHeater,
   calculateDuctSizing,
@@ -301,4 +303,98 @@ test('evaluateRequestCompleteness allows draft & preliminary submission without 
   assert.equal(fullEval.canSubmitExact, true);
   assert.equal(fullEval.percent, 100);
   assert.equal(fullEval.hasMissingPressure, false);
+});
+
+/* ── Эталонные свойства сред ── */
+test('waterProperties matches IAPWS reference density and heat capacity', () => {
+  // ρ, кг/м³ (IAPWS-95): 20 °C 998,21; 60 °C 983,20; 90 °C 965,31; 100 °C 958,35; 120 °C 943,11
+  const ref: Array<[number, number, number]> = [
+    [20, 998.21, 4.182],
+    [60, 983.2, 4.184],
+    [90, 965.31, 4.205],
+    [100, 958.35, 4.216],
+    [120, 943.11, 4.245],
+  ];
+  for (const [t, rho, cp] of ref) {
+    const w = waterProperties(t);
+    assert.ok(Math.abs(w.densityKgM3 - rho) < 0.15, `ρ(${t}) = ${w.densityKgM3}, ожидалось ${rho}`);
+    assert.ok(Math.abs(w.cpKjKgK - cp) < 0.003, `cp(${t}) = ${w.cpKjKgK}, ожидалось ${cp}`);
+  }
+  // Вне диапазона и при мусоре значение не «уезжает»
+  assert.equal(waterProperties(-30).densityKgM3, waterProperties(0).densityKgM3);
+  assert.ok(Number.isFinite(waterProperties(Number.NaN).densityKgM3));
+});
+
+test('airKinematicViscosityM2s follows tabulated air viscosity within 2 %', () => {
+  // ν·10⁶, м²/с, воздух 101,325 кПа (справочные таблицы): 0 °C 13,28; 20 °C 15,06; 40 °C 16,96; 100 °C 23,13
+  const ref: Array<[number, number]> = [
+    [0, 13.28],
+    [20, 15.06],
+    [40, 16.96],
+    [100, 23.13],
+  ];
+  for (const [t, nu] of ref) {
+    const got = airKinematicViscosityM2s(t) * 1e6;
+    assert.ok(Math.abs(got - nu) / nu < 0.02, `ν(${t}) = ${got.toFixed(2)}, ожидалось ${nu}`);
+  }
+});
+
+test('duct sizing: with air temperature Re and friction follow ν(T); without it standard 20 °C is used', () => {
+  const base = { airflowM3h: 4500, shape: 'rectangular' as const, widthMm: 600, heightMm: 400, lengthM: 10, sumZeta: 0 };
+  const std = calculateDuctSizing(base);
+  const at20 = calculateDuctSizing({ ...base, airTempC: 20 });
+  // На 20 °C оба пути дают один результат с точностью округления
+  assert.ok(Math.abs(std.reynolds - at20.reynolds) / std.reynolds < 0.01);
+  const cold = calculateDuctSizing({ ...base, airTempC: -20 });
+  // Холодный воздух плотнее и вязкость ниже: Pд выше, Re выше
+  assert.ok(cold.dynamicPressurePa > std.dynamicPressurePa * 1.15);
+  assert.ok(cold.reynolds > std.reynolds * 1.2);
+});
+
+test('air heater: density basis keeps heating power consistent with the i-d benchmark', () => {
+  const base = { airflowM3h: 4500, outdoorTempC: -19, supplyTempC: 18, waterSupplyC: 95, waterReturnC: 70, mode: 'heating' as const };
+  const standard = calculateAirHeater({ ...base, densityBasis: 'standard' });
+  // Эталон ВЕЗА для i-d: −19 → +18 °C при 4500 м³/ч ≈ 55,9 кВт (G = L·1,2)
+  assert.ok(standard.thermalPowerKw > 55.5 && standard.thermalPowerKw < 56.5);
+  const inlet = calculateAirHeater({ ...base, densityBasis: 'inlet' });
+  const mean = calculateAirHeater({ ...base });
+  assert.ok(inlet.thermalPowerKw > mean.thermalPowerKw && mean.thermalPowerKw > standard.thermalPowerKw);
+  // ρ(−19 °C) = 1,3948 кг/м³ → Q = 4500·1,3948/3600·1,005·37 = 64,8 кВт
+  assert.ok(Math.abs(inlet.thermalPowerKw - 64.8) < 0.3);
+});
+
+test('mollier: frost risk follows exhaust dew point; safe recuperator efficiency is computed; inconsistent inputs are reported', () => {
+  const input = {
+    airflowM3h: 4500,
+    baroKPa: 101.325,
+    winterOutdoorT: -26,
+    winterOutdoorPhi: 80,
+    winterSupplyT: 20,
+    exhaustT: 22,
+    exhaustPhi: 45,
+    recuperatorEffPct: 75,
+    summerOutdoorT: 33,
+    summerOutdoorPhi: 40,
+    coolerOutT: 13,
+    coolerOutPhi: 95,
+    summerSupplyT: 18,
+  };
+  const frosty = calculateMollierId(input);
+  // t_вых = 22 − 0,75·(22 + 26) = −14 °C, точка росы вытяжки 22 °C/45 % = 9,3 °C
+  assert.equal(frosty.exhaustAfterRecT, -14);
+  assert.equal(frosty.recuperatorFrostRisk, true);
+  // η ≤ t_уд / (t_уд − t_н) = 22/48 = 45,8 %
+  assert.equal(frosty.recuperatorMaxEffNoFrostPct, 45);
+  const safe = calculateMollierId({ ...input, recuperatorEffPct: 45 });
+  assert.ok((safe.exhaustAfterRecT ?? -99) >= 0);
+  assert.equal(safe.recuperatorFrostRisk, false);
+
+  // Сухой вытяжной воздух (точка росы ниже выходной температуры) не замерзает на пластинах
+  const dry = calculateMollierId({ ...input, exhaustPhi: 8, winterOutdoorT: -5, recuperatorEffPct: 60 });
+  assert.equal(dry.recuperatorFrostRisk, false);
+
+  const odd = calculateMollierId({ ...input, winterSupplyT: -30, coolerOutT: 35 });
+  assert.equal(odd.issues.length, 2);
+  assert.equal(odd.heatingPowerKw, 0);
+  assert.equal(odd.coolingPowerKw, 0);
 });

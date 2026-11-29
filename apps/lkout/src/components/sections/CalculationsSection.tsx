@@ -594,63 +594,53 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
             },
           ];
 
-      // Auto-sync coolant supply/return temperatures when selecting a coolant preset in heatCool
+      // Auto-sync coolant supply/return temperatures when selecting a coolant preset in heatCool.
+      // Гликоли работают в обоих режимах, поэтому график берём по текущему режиму: 80/60 для нагрева, 7/12 для охлаждения.
       if (programId === 'heatCool' && key === 'coolantPreset' && typeof nextValue === 'string') {
         const meta = getCoolantProperties(nextValue as CoolantPresetId, 70);
         if (!meta.isDx && nextValue !== 'water_custom') {
+          const currentMode = updated.find((f) => f.key === 'mode')?.value;
+          const cooling = currentMode === 'cooling';
+          const supplyC = meta.isGlycol ? (cooling ? 7 : 80) : meta.defaultSupplyC;
+          const returnC = meta.isGlycol ? (cooling ? 12 : 60) : meta.defaultReturnC;
           updated = updated.map((f) => {
             if (f.key === 'waterSupplyC') {
-              return { ...f, value: meta.defaultSupplyC, source: { ...MANUAL_SOURCE } };
+              return { ...f, value: supplyC, source: { ...MANUAL_SOURCE } };
             }
             if (f.key === 'waterReturnC') {
-              return { ...f, value: meta.defaultReturnC, source: { ...MANUAL_SOURCE } };
+              return { ...f, value: returnC, source: { ...MANUAL_SOURCE } };
             }
             return f;
           });
         }
       }
 
-      // Auto-adjust sensible defaults when toggling between heating and cooling modes
+      // Auto-adjust sensible defaults when toggling between heating and cooling modes.
+      // Выбранный гликоль или фреон не сбрасываем — меняем только график температур.
       if (programId === 'heatCool' && key === 'mode' && typeof nextValue === 'string') {
-        if (nextValue === 'cooling') {
-          updated = updated.map((f) => {
-            if (f.key === 'outdoorTempC' && Number(f.value) < 20) {
-              return { ...f, value: 33, source: { ...MANUAL_SOURCE } };
-            }
-            if (f.key === 'supplyTempC' && Number(f.value) > 16) {
-              return { ...f, value: 14, source: { ...MANUAL_SOURCE } };
-            }
-            if (f.key === 'coolantPreset') {
-              return { ...f, value: 'water_cool_7_12', source: { ...MANUAL_SOURCE } };
-            }
-            if (f.key === 'waterSupplyC') {
-              return { ...f, value: 7, source: { ...MANUAL_SOURCE } };
-            }
-            if (f.key === 'waterReturnC') {
-              return { ...f, value: 12, source: { ...MANUAL_SOURCE } };
-            }
-            return f;
-          });
-        } else if (nextValue === 'heating') {
-          updated = updated.map((f) => {
-            if (f.key === 'outdoorTempC' && Number(f.value) > 15) {
-              return { ...f, value: -19, source: { ...MANUAL_SOURCE } };
-            }
-            if (f.key === 'supplyTempC' && Number(f.value) < 16) {
-              return { ...f, value: 18, source: { ...MANUAL_SOURCE } };
-            }
-            if (f.key === 'coolantPreset') {
-              return { ...f, value: 'water_95_70', source: { ...MANUAL_SOURCE } };
-            }
-            if (f.key === 'waterSupplyC') {
-              return { ...f, value: 95, source: { ...MANUAL_SOURCE } };
-            }
-            if (f.key === 'waterReturnC') {
-              return { ...f, value: 70, source: { ...MANUAL_SOURCE } };
-            }
-            return f;
-          });
-        }
+        const cooling = nextValue === 'cooling';
+        const preset = String(updated.find((f) => f.key === 'coolantPreset')?.value ?? '');
+        const keepPreset = preset.startsWith('eg_') || preset.startsWith('pg_') || preset === 'freon';
+        updated = updated.map((f) => {
+          if (f.key === 'outdoorTempC') {
+            if (cooling && Number(f.value) < 20) return { ...f, value: 33, source: { ...MANUAL_SOURCE } };
+            if (!cooling && Number(f.value) > 15) return { ...f, value: -19, source: { ...MANUAL_SOURCE } };
+          }
+          if (f.key === 'supplyTempC') {
+            if (cooling && Number(f.value) > 16) return { ...f, value: 14, source: { ...MANUAL_SOURCE } };
+            if (!cooling && Number(f.value) < 16) return { ...f, value: 18, source: { ...MANUAL_SOURCE } };
+          }
+          if (f.key === 'coolantPreset' && !keepPreset) {
+            return { ...f, value: cooling ? 'water_cool_7_12' : 'water_95_70', source: { ...MANUAL_SOURCE } };
+          }
+          if (f.key === 'waterSupplyC') {
+            return { ...f, value: cooling ? 7 : keepPreset && preset !== 'freon' ? 80 : 95, source: { ...MANUAL_SOURCE } };
+          }
+          if (f.key === 'waterReturnC') {
+            return { ...f, value: cooling ? 12 : keepPreset && preset !== 'freon' ? 60 : 70, source: { ...MANUAL_SOURCE } };
+          }
+          return f;
+        });
       }
 
       return updated;

@@ -333,7 +333,10 @@ export function parseFieldInputWithUnits(
       cleaned = cleaned.replace(/(кпа|kpa)/g, '');
     }
   } else if (unitFamily === 'baro') {
-    if (/(?:^|[\d\s])па(?=$|\s|\.)/.test(cleaned) && !/кпа/.test(cleaned)) {
+    if (/мм\.?\s*рт/.test(cleaned)) {
+      multiplier *= 0.133322; // 1 мм рт. ст. = 133,322 Па
+      cleaned = cleaned.replace(/мм\.?\s*рт\.?\s*(ст\.?)?/g, '');
+    } else if (/(?:^|[\d\s])па(?=$|\s|\.)/.test(cleaned) && !/кпа/.test(cleaned)) {
       multiplier *= 0.001;
       cleaned = cleaned.replace(/па(?=$|\s|\.)/g, '');
     }
@@ -367,8 +370,20 @@ export function parseFieldInputWithUnits(
   cleaned = cleaned
     .replace(/м[²³23](\/ч)?/g, '')
     .replace(/(кпа|квт|вт|па|°c|°с|град\.?|мм|см|м|чел\.?|1\/ч|г\/ч|г\/кг|%|доля|к)/g, '')
-    .replace(/\s+/g, '')
-    .replace(',', '.');
+    .replace(/\s+/g, '');
+
+  // «1.234,5» и «1,234.5»: последний из разделителей — десятичный, остальные — разделители тысяч.
+  const lastComma = cleaned.lastIndexOf(',');
+  const lastDot = cleaned.lastIndexOf('.');
+  if (lastComma >= 0 && lastDot >= 0) {
+    const decimalSep = lastComma > lastDot ? ',' : '.';
+    const groupSep = decimalSep === ',' ? '.' : ',';
+    cleaned = cleaned.split(groupSep).join('').replace(decimalSep, '.');
+  } else if ((cleaned.match(/\./g) ?? []).length > 1) {
+    cleaned = cleaned.replace(/\./g, ''); // «1.234.567»
+  } else {
+    cleaned = cleaned.replace(',', '.');
+  }
 
   const match = cleaned.match(/^-?\d+(\.\d+)?/);
   if (!match) return null;
@@ -1384,6 +1399,19 @@ export const CALC_PROGRAMS: CalcProgramDefinition[] = [
         },
       },
       {
+        key: 'airflowBasis',
+        label: 'Расход L задан для воздуха',
+        unitFamily: 'text',
+        inputKind: 'select',
+        options: [
+          { value: 'standard', label: '20 °C (ρ ≈ 1,2 кг/м³) — как в воздухообмене и i-d' },
+          { value: 'inlet', label: 'при температуре на входе tвх' },
+          { value: 'mean', label: 'при средней температуре (как в ранних расчётах)' },
+        ],
+        defaultValue: 'standard',
+        group: 'Воздушный тракт',
+      },
+      {
         key: 'outdoorTempC',
         label: 'Температура на входе tвх',
         unit: '°C',
@@ -1480,6 +1508,9 @@ export const CALC_PROGRAMS: CalcProgramDefinition[] = [
       ) as CoolantPresetId;
       const wSup = Number(values.waterSupplyC);
       const wRet = Number(values.waterReturnC);
+      // Расчёты, сохранённые до появления поля, считались по средней температуре — не меняем их числа.
+      const densityBasis: 'standard' | 'inlet' | 'mean' =
+        values.airflowBasis === 'standard' || values.airflowBasis === 'inlet' ? values.airflowBasis : 'mean';
       const baroKPa = ctx.project
         ? resolveProjectSettings(ctx.project).climate.pressureKPa
         : 101.325;
@@ -1493,6 +1524,7 @@ export const CALC_PROGRAMS: CalcProgramDefinition[] = [
         mode,
         coolantPreset,
         baroKPa,
+        densityBasis,
       });
 
       if (res.error) {
@@ -1518,7 +1550,7 @@ export const CALC_PROGRAMS: CalcProgramDefinition[] = [
         ? 0
         : Number(
             (
-              ((powerWithReserveKw / (res.coolantCpKjKgK * Math.max(0.5, coolantDelta))) /
+              ((powerWithReserveKw / (res.coolantCpKjKgK * coolantDelta)) /
                 res.coolantDensityKgM3) *
               3600
             ).toFixed(3),
@@ -1562,12 +1594,19 @@ export const CALC_PROGRAMS: CalcProgramDefinition[] = [
       ];
 
       const avgAirT = Number(((tIn + tOut) / 2).toFixed(1));
+      const densityTempC = densityBasis === 'standard' ? 20 : densityBasis === 'inlet' ? tIn : avgAirT;
+      const densityBasisText =
+        densityBasis === 'standard'
+          ? 'воздуха 20 °C'
+          : densityBasis === 'inlet'
+            ? `воздуха на входе (${tIn} °C)`
+            : `воздуха при средней температуре (${avgAirT} °C)`;
       const formulas: CalcFormulaTrace[] = [
         {
           id: 'f-heat-mass',
-          title: 'Плотность воздуха по температуре ρ(tср) и массовый расход Gв',
-          expression: 'ρ = p / (R·(tср + 273,15)); Gв = L · ρ / 3600',
-          substituted: `tср = ${avgAirT} °C, p = ${baroKPa} кПа → ρ = ${res.airDensityKgM3} кг/м³; Gв = ${airflow.toLocaleString('ru-RU')} · ${res.airDensityKgM3} / 3600`,
+          title: 'Плотность воздуха ρ и массовый расход Gв',
+          expression: 'ρ = p / (R·(t + 273,15)); Gв = L · ρ / 3600',
+          substituted: `t = ${densityTempC} °C (расход L задан для ${densityBasisText}), p = ${baroKPa} кПа → ρ = ${res.airDensityKgM3} кг/м³; Gв = ${airflow.toLocaleString('ru-RU')} · ${res.airDensityKgM3} / 3600`,
           resultText: `${res.massFlowKgPerS} кг/с`,
         },
         {
@@ -1652,7 +1691,7 @@ export const CALC_PROGRAMS: CalcProgramDefinition[] = [
         formulas,
         ruleChecks,
         assumptions: [
-          `Плотность воздуха вычислена при средней температуре tср = ${avgAirT} °C и p = ${baroKPa} кПа (ρ = ${res.airDensityKgM3} кг/м³).`,
+          `Расход L задан для ${densityBasisText}: ρ = ${res.airDensityKgM3} кг/м³ при p = ${baroKPa} кПа.`,
           res.isDx
             ? 'Хладагент: фреон (прямое испарение).'
             : `${coolantMeta.label}: ρж = ${res.coolantDensityKgM3} кг/м³, cж = ${res.coolantCpKjKgK} кДж/(кг·К).`,
@@ -2319,16 +2358,36 @@ export const CALC_PROGRAMS: CalcProgramDefinition[] = [
       ];
 
       if (recuperatorEffPct > 0) {
+        // КПД, при котором вытяжной воздух не выходит ниже 0 °C; не меньше 10 %, чтобы подсказка не обнуляла рекуператор
+        const safeEff = idRes.recuperatorMaxEffNoFrostPct;
         ruleChecks.push({
           id: 'rule-id-frost',
           ruleKey: 'recuperator_frost',
           ruleLabel: 'Защита рекуператора от обмерзания (tуд.вых ≥ 0 °C)',
           status: idRes.recuperatorFrostRisk ? 'fail' : 'ok',
           message: idRes.recuperatorFrostRisk
-            ? `Выбросной воздух остывает до ${idRes.exhaustAfterRecT} °C при φуд = ${exhaustPhi} % — высокий риск обмерзания, нужен байпас или преднагрев.`
-            : `Выбросной воздух после рекуператора: ${idRes.exhaustAfterRecT} °C — без риска обмерзания.`,
-          fixLabel: idRes.recuperatorFrostRisk ? 'Снизить КПД до 50 % (байпас)' : undefined,
-          fixPatch: idRes.recuperatorFrostRisk ? { recuperatorEffPct: 50 } : undefined,
+            ? `Вытяжной воздух остывает до ${idRes.exhaustAfterRecT} °C при φуд = ${exhaustPhi} %, ниже своей точки росы — влага замерзает на пластинах. Нужен байпас или преднагрев${
+                safeEff !== undefined ? `; без обмерзания КПД не выше ${safeEff} %` : ''
+              }.`
+            : `Вытяжной воздух после рекуператора: ${idRes.exhaustAfterRecT} °C — без риска обмерзания.`,
+          fixLabel:
+            idRes.recuperatorFrostRisk && safeEff !== undefined && safeEff >= 10
+              ? `Снизить КПД до ${safeEff} %`
+              : undefined,
+          fixPatch:
+            idRes.recuperatorFrostRisk && safeEff !== undefined && safeEff >= 10
+              ? { recuperatorEffPct: safeEff }
+              : undefined,
+        });
+      }
+
+      for (const [i, issue] of idRes.issues.entries()) {
+        ruleChecks.push({
+          id: `rule-id-issue-${i}`,
+          ruleKey: 'id_input_consistency',
+          ruleLabel: 'Согласованность исходных температур',
+          status: 'warn',
+          message: issue,
         });
       }
 
