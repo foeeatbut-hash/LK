@@ -9,3 +9,4 @@ export * from './limits';
 export * from './contracts';
 export * from './settings';
 export * from './permissions';
+export * from './hashtags';
