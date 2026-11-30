@@ -24,6 +24,15 @@ import { registerJournalRoutes } from './server/moduleJournal.js';
 import { MODULE_ROOT_KEY_HEX } from './server/moduleStore.js';
 import { registerFeedbackRoutes } from './server/routes/feedback.js';
 import { registerPolicyRoutes } from './server/routes/policy.js';
+import { registerServiceRoutes } from './server/service/routes.js';
+import { registerServiceStorageRoutes } from './server/routes/serviceStorage.js';
+import { attachE3BridgeHub } from './server/e3bridge/hub.js';
+import { registerE3BridgeRoutes } from './server/e3bridge/routes.js';
+import { createPortalClient } from './server/portal/client.js';
+import { registerPortalRoutes } from './server/portal/routes.js';
+import { createPortalEventDispatcher } from './server/portal/events.js';
+import { createPortalProjectHandler } from './server/portalProjects.js';
+import { createCatalogSnapshotManager, registerCatalogSnapshotRoutes } from './server/catalogSnapshot.js';
 import { cleanOrphanChatFiles } from './server/services/chatFiles.js';
 import { registerFileChunkRoutes } from './server/routes/fileChunks.js';
 import { registerArchiveRoutes } from './server/routes/archives.js';
@@ -683,7 +692,7 @@ function permAllows(perms: Record<string, any>, feature: string): boolean {
   return true;
 }
 
-const AUTH_EXEMPT = new Set(['/api/health', '/api/login', '/api/owner/setup']);
+const AUTH_EXEMPT = new Set(['/api/health', '/api/login', '/api/owner/setup', '/api/service/health', '/api/service/events', '/api/service/catalog/snapshot', '/api/service/ping', '/api/e3/pair']);
 app.use('/api', (_req: Request, res: Response, next) => {
   if (!startupDatabaseFailure) return next();
   return res.status(503).json({
@@ -820,6 +829,36 @@ const limits = registerLimitRoutes(app, () => prisma);
 registerJournalRoutes(app, { getPrisma: () => prisma, can: userCan, rootHex: () => MODULE_ROOT_KEY_HEX });
 registerFileSharingRoutes(app, { chunkBytes: limits.chunkBytes });
 registerPolicyRoutes(app);
+const portalEvents = createPortalEventDispatcher({
+  io,
+  getAuthUser,
+  effectivePermsOf,
+  notify,
+  now: trustedNowSync,
+});
+const handlePortalProjectEvent = createPortalProjectHandler({
+  getPrisma: () => prisma,
+  notifyAll: (category, title, body, targetRoute) => notifyAll(category, title, body, targetRoute),
+  log: logInit,
+});
+const serviceRuntime = registerServiceRoutes(app, {
+  dataDir: appDataDir(),
+  appVersion: () => APP_VERSION,
+  onEvent: async (env, actor) => { await handlePortalProjectEvent(env, actor); await portalEvents.handleEvent(env); },
+  log: logInit,
+});
+const portalClient = createPortalClient({
+  baseUrl: process.env.LKOUT_INTERNAL_URL || process.env.LKOUT_URL || 'http://127.0.0.1:3001',
+  keyStore: serviceRuntime.keyStore,
+});
+const catalogSnapshots = createCatalogSnapshotManager({ dataDir: appDataDir(), outbox: serviceRuntime.outbox, log: logInit });
+registerCatalogSnapshotRoutes(app, { keyStore: serviceRuntime.keyStore, manager: catalogSnapshots });
+registerServiceStorageRoutes(app, { keyStore: serviceRuntime.keyStore, outbox: serviceRuntime.outbox, chunkBytes: limits.chunkBytes });
+registerPortalRoutes(app, {
+  client: portalClient,
+  effectivePermsOf,
+  now: trustedNowSync,
+});
 registerFeedbackRoutes(app, { can: userCan, feedbackChunkBytes: limits.feedbackChunkBytes, appVersion: () => APP_VERSION });
 // Содержимое файла едет кусками: предела на размер больше нет. Право записи на
 // общий диск считается тем же способом, что и для остальных действий с файлами
@@ -1022,6 +1061,8 @@ registerE3AttributeRoutes(app, userCan);
 registerE3SolutionRoutes(app, userCan);
 registerE3AttributeUploadRoutes(app);
 registerE3ExportRoutes(app, userCan);
+const e3BridgeHub = attachE3BridgeHub(httpServer);
+registerE3BridgeRoutes(app, e3BridgeHub);
 registerCatalogRoutes(app, userCan);
 registerBuilderRoutes(app);
 registerEquipmentViewRoutes(app);
