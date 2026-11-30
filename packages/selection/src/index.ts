@@ -31,3 +31,5 @@ export const PROGRAM_IDS = Object.keys(PROGRAMS) as ProgramId[];
 export function runProgram(id: ProgramId, input: ProgramInput, catalog: CatalogSnapshot = CATALOG_SNAPSHOT): SelectResult {
   return PROGRAMS[id].select(input, catalog);
 }
+export { buildSnapshot, snapshotHash, type CatalogComponentRecord, type CatalogFamilyRecord, type PublishedCatalogSnapshot, type SnapshotBuildRecords } from './snapshot';
+export { diffVariant, type VariantDiffItem } from './diff';

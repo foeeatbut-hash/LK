@@ -71,3 +71,12 @@ test('числа лимитов задаются настройками в об�
   assert.equal(checkAddPositions(o, usage({ positionsInRequest: 1, organizationPositionsInWork: 98 })).allowed, true);
   assert.equal(checkAddPositions(o, usage({ positionsInRequest: 2, organizationPositionsInWork: 98 })).allowed, false);
 });
+
+test('checkSubmit (designer): сообщение о превышении позиций показывает реальное число', () => {
+  const r = checkSubmit(DEFAULT_LIMIT_SETTINGS, { designerActiveRequests: 0, positionsInRequest: 12, organizationPositionsInWork: 0 });
+  assert.ok(!r.allowed && r.code === 'positions_limit');
+  if (!r.allowed) {
+    assert.equal(r.current, 12);
+    assert.match(r.message, /сейчас 12/);
+  }
+});

@@ -89,10 +89,19 @@ export function checkSubmit(settings: LimitSettings, usage: LimitUsage): LimitCh
       maxPositionsPerRequest: settings.designerPositionsPerRequest,
     });
     if (!byRequests.allowed) return byRequests;
-    return canAddPositions(0, usage.positionsInRequest, {
-      maxActiveRequests: settings.designerActiveRequests,
-      maxPositionsPerRequest: settings.designerPositionsPerRequest,
-    });
+    // Позиции уже лежат в заявке: сравниваем их число с пределом. Через
+    // canAddPositions(0, n) в сообщении выходило «сейчас 0».
+    const perRequest = settings.designerPositionsPerRequest;
+    if (usage.positionsInRequest > perRequest) {
+      return {
+        allowed: false,
+        code: 'positions_limit',
+        limit: perRequest,
+        current: usage.positionsInRequest,
+        message: `В заявке не больше ${perRequest} позиций, сейчас ${usage.positionsInRequest}. Отправьте часть позиций отдельной заявкой.`,
+      };
+    }
+    return { allowed: true };
   }
   return organizationCheck(settings, usage.organizationPositionsInWork, usage.positionsInRequest);
 }

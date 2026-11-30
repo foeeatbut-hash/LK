@@ -1,3 +1,4 @@
+import DesignerPortalSettings from './settings/DesignerPortalSettings';
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useStore } from '../store/store';
@@ -31,7 +32,7 @@ import { canSeeSettingsSection, settingsSectionFromQuery } from '../lib/settings
 // Windows/iOS), содержимое выбранной категории справа. Сюда перенесены
 // настройки из профиля и из отдельных разделов.
 
-type SectionId = 'general' | 'signature' | 'password' | 'management' | 'equipment' | 'tags' | 'notifications' | 'translate' | 'database' | 'backup' | 'logs' | 'tagrules';
+type SectionId = 'general' | 'signature' | 'password' | 'management' | 'equipment' | 'tags' | 'notifications' | 'translate' | 'database' | 'backup' | 'logs' | 'tagrules' | 'designer-portal';
 
 // Настройки делятся ровно так же, как остальные данные программы (см.
 // src/lib/projectScope.ts): часть общая для всей программы, часть — своя у
@@ -61,6 +62,7 @@ const SECTIONS: Array<{
   // настройка одна на программу. Сами теги живут в проекте.
   { id: 'tags', label: 'Теги', icon: Tag, desc: 'Схема связей', scope: 'global' },
   { id: 'notifications', label: 'Уведомления', icon: Bell, desc: 'Какие события показывать', scope: 'global' },
+  { id: 'designer-portal', label: 'Кабинет проектировщика', icon: Languages, desc: 'Проверка, лимиты, сроки', scope: 'global', adminFeature: 'designer_portal.settings' },
   { id: 'translate', label: 'Переводчик', icon: Languages, desc: 'Чем переводим', scope: 'global' },
   { id: 'database', label: 'База данных', icon: Database, desc: 'Подключение сервера к БД', scope: 'global', ownerOnly: true },
   { id: 'backup', label: 'Резервные копии', icon: Archive, desc: 'Ежедневный архив данных', scope: 'global' },
@@ -184,6 +186,7 @@ export default function SettingsScreen() {
             <NotificationSettings />
           </SectionShell>
         )}
+        {displayedSection === 'designer-portal' && <DesignerPortalSettings />}
         {displayedSection === 'translate' && (
           <SectionShell title="Переводчик" desc="Чем программа переводит и можно ли подключить свой движок.">
             <TranslateEngineSection />
