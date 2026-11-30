@@ -213,7 +213,7 @@ export const pdh2Schemes: Record<string, SchemeDef> = {
   "label": "Трубопровод",
   "separator": "-",
   "case": "upper",
-  "charset": "[A-Z0-9./\\-+\"]",
+  "charset": "[A-Za-z0-9./\\-+\"]",
   "segments": [
    {
     "key": "wbs",
