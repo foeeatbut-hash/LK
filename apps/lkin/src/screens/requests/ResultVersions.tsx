@@ -28,7 +28,7 @@ export const ResultVersions: React.FC<ResultVersionsProps> = ({ versions, positi
       )}
       {previewOpen && (
         <div className="space-y-2 rounded border border-blue-300 bg-blue-50/40 p-3 dark:border-blue-800 dark:bg-blue-950/30">
-          <div className="font-semibold">Предпросмотр версии В{versions.length + 1}</div>
+          <div className="font-semibold">Предпросмотр: Изм. {versions.length + 1}</div>
           <ul className="space-y-1">{previewRows.map((r) => <li key={r.id} className="flex justify-between"><span>{r.tag}</span><span>{RES_LABEL[r.status]}</span></li>)}</ul>
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Комментарий к версии" className="w-full rounded border px-2 py-1 dark:border-neutral-700 dark:bg-neutral-900" />
           <div className="flex justify-end gap-2">
@@ -45,8 +45,8 @@ export const ResultVersions: React.FC<ResultVersionsProps> = ({ versions, positi
             return (
               <div key={v.n} className="rounded border border-neutral-200 p-2.5 dark:border-neutral-700">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-semibold">В{v.n} · {new Date(v.createdAt).toLocaleString('ru-RU')} · {v.createdBy}{approvedVersion === v.n && <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-800">Принято</span>}</div>
-                  {prev && <button type="button" onClick={() => setCompareN(compareN === v.n ? null : v.n)} className="text-blue-600 hover:underline">{compareN === v.n ? 'Скрыть' : `Сравнить с В${prev.n}`}</button>}
+                  <div className="font-semibold">Изм. {v.n} · {new Date(v.createdAt).toLocaleString('ru-RU')} · {v.createdBy}{approvedVersion === v.n && <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-800">Принято</span>}</div>
+                  {prev && <button type="button" onClick={() => setCompareN(compareN === v.n ? null : v.n)} className="text-blue-600 hover:underline">{compareN === v.n ? 'Скрыть' : `Сравнить с Изм. ${prev.n}`}</button>}
                 </div>
                 {v.note && <p className="mt-1 text-neutral-600 dark:text-neutral-300">{v.note}</p>}
                 {diffs && <div className="mt-2 rounded bg-neutral-50 p-2 dark:bg-neutral-800/60">{diffs.length === 0 ? 'Изменений нет.' : diffs.map((d) => `${d.positionId}: ${d.change}`).join('; ')}</div>}

@@ -35,6 +35,7 @@ export const AccessTab: React.FC<{ currentUserId?: string; isCoordinator?: boole
       body: JSON.stringify({ newOrg: { name: app.orgName, city: app.city }, crmId: crmById[app.userId]?.trim() || undefined }),
     });
     if (res.ok) setApps((prev) => prev.filter((a) => a.userId !== app.userId));
+    else { const d = (await res.json().catch(() => ({}))) as { message?: string }; setError(d.message || 'Не удалось подтвердить анкету.'); }
   };
 
   const rejectApp = async (app: PendingAccessApplication) => {
@@ -44,6 +45,7 @@ export const AccessTab: React.FC<{ currentUserId?: string; isCoordinator?: boole
       method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }),
     });
     if (res.ok) setApps((prev) => prev.filter((a) => a.userId !== app.userId));
+    else { const d = (await res.json().catch(() => ({}))) as { message?: string }; setError(d.message || 'Не удалось отклонить анкету.'); }
   };
 
   return (

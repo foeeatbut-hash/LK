@@ -18,6 +18,12 @@ export const DecisionDialog: React.FC<DecisionDialogProps> = ({ open, mode, posi
   const [diffNow, setDiffNow] = useState('');
   const [errors, setErrors] = useState<{ reason?: string; whatToDo?: string; diff?: string }>({});
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, busy, onClose]);
   useEffect(() => { if (open) { setReason(''); setWhatToDo(''); setDiffField(''); setDiffWas(''); setDiffNow(''); setErrors({}); } }, [open, mode, positionLabel]);
   if (!open) return null;
   const hasPresetDiff = Array.isArray(initialDiff) && initialDiff.length > 0;
@@ -45,7 +51,7 @@ export const DecisionDialog: React.FC<DecisionDialogProps> = ({ open, mode, posi
       <form onSubmit={handleSubmit} className="w-full max-w-lg rounded-lg border border-neutral-300 bg-white p-4 shadow-xl dark:border-neutral-700 dark:bg-neutral-900">
         <div className="mb-3 flex items-center justify-between">
           <h3 className="text-base font-semibold">{mode === 'corrected' ? `Исправить позицию ${positionLabel}` : `Отклонить позицию ${positionLabel}`}</h3>
-          <button type="button" onClick={onClose} className="text-sm text-neutral-500">✕</button>
+          <button type="button" onClick={onClose} aria-label="Закрыть" className="text-sm text-neutral-500">✕</button>
         </div>
         {mode === 'corrected' && (
           <div className="mb-3 space-y-2 rounded border border-neutral-200 p-2.5 text-sm dark:border-neutral-700">
@@ -67,7 +73,7 @@ export const DecisionDialog: React.FC<DecisionDialogProps> = ({ open, mode, posi
         )}
         <div className="mb-3">
           <label className="mb-1 block text-xs font-medium">Причина * ({reason.length}/1000)</label>
-          <textarea rows={3} maxLength={1050} value={reason} onChange={(e) => setReason(e.target.value)} className="w-full rounded border border-neutral-300 p-2 text-sm dark:border-neutral-700 dark:bg-neutral-800" />
+          <textarea autoFocus rows={3} maxLength={1050} value={reason} onChange={(e) => setReason(e.target.value)} className="w-full rounded border border-neutral-300 p-2 text-sm dark:border-neutral-700 dark:bg-neutral-800" />
           {errors.reason && <p className="mt-1 text-xs text-red-600">{errors.reason}</p>}
         </div>
         {mode === 'rejected' && (

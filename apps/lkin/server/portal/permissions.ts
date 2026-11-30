@@ -109,6 +109,8 @@ export function requiredPermissionForPortalRoute(method: string, subPath: string
   ) {
     return 'requests.work';
   }
+  // Сводка пилота — для координатора (вкладка «Сводка» видна по этому праву).
+  if (m === 'GET' && (p === 'summary' || p.startsWith('summary/'))) return 'requests.coordinate';
   if (m === 'GET' || m === 'HEAD') return 'requests.view';
   return 'requests.work';
 }

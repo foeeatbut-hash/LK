@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshCw, WifiOff } from 'lucide-react';
 import { useRealTimeSync } from '../../components/SocketProvider';
 import { useAppContext } from '../../store/policyStore';
@@ -31,7 +31,30 @@ export default function RequestsScreen() {
   const [allFilters, setAllFilters] = useState<AllFilters>({ status: '', org: '', engineer: '', from: '', to: '', q: '', page: 1 });
   const [loading, setLoading] = useState(true);
   const [newIds, setNewIds] = useState<Set<string>>(new Set());
-  const [engineers] = useState<EngineerOption[]>([]);
+  const [actionError, setActionError] = useState<string | null>(null);
+  // Список для «Назначить…»: инженеры, у которых уже есть заявки, и сам координатор, с числом заявок в работе.
+  const engineers = useMemo<EngineerOption[]>(() => {
+    const map = new Map<string, EngineerOption>();
+    for (const it of [...queueItems, ...mineItems]) {
+      if (!it.assignedStaffId) continue;
+      const cur = map.get(it.assignedStaffId) ?? { staffId: it.assignedStaffId, name: it.assignedStaffName || it.assignedStaffId, activeCount: 0 };
+      cur.activeCount += 1;
+      map.set(it.assignedStaffId, cur);
+    }
+    const meId = String((user as { id?: string } | null)?.id ?? '');
+    if (meId && !map.has(meId)) map.set(meId, { staffId: meId, name: String((user as { name?: string } | null)?.name || 'Я'), activeCount: 0 });
+    return [...map.values()].sort((a, b) => a.activeCount - b.activeCount || a.name.localeCompare(b.name, 'ru'));
+  }, [queueItems, mineItems, user]);
+
+  const postAction = async (url: string, body: unknown) => {
+    setActionError(null);
+    try {
+      const res = await fetch(url, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; code?: string; message?: string };
+      if (res.status === 503 || data.code === 'PORTAL_OFFLINE') setOfflineMsg(data.message || 'Нет связи с кабинетом проектировщика.');
+      else if (!res.ok || data.ok === false) setActionError(data.message || 'Не удалось выполнить действие.');
+    } catch { setOfflineMsg('Нет связи с кабинетом проектировщика.'); }
+  };
 
   const loadQueue = useCallback(async () => {
     setLoading(true);
@@ -91,12 +114,12 @@ export default function RequestsScreen() {
   };
 
   const handleAccept = async (id: string) => {
-    await fetch(`/api/portal/requests/${encodeURIComponent(id)}/accept`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: '{}' });
+    await postAction(`/api/portal/requests/${encodeURIComponent(id)}/accept`, {});
     await loadQueue();
   };
 
   const handleAssign = async (id: string, staff: EngineerOption) => {
-    await fetch(`/api/portal/requests/${encodeURIComponent(id)}/assign`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ staffId: staff.staffId, name: staff.name }) });
+    await postAction(`/api/portal/requests/${encodeURIComponent(id)}/assign`, { staffId: staff.staffId, name: staff.name });
     await loadQueue();
   };
 
@@ -122,6 +145,13 @@ export default function RequestsScreen() {
       {offlineMsg && (
         <div className="flex items-center gap-2 px-4 py-2 text-xs bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border-b border-amber-200 dark:border-amber-800">
           <WifiOff className="w-3.5 h-3.5 shrink-0" /><span>{offlineMsg}</span>
+        </div>
+      )}
+
+      {actionError && (
+        <div role="alert" className="flex items-center justify-between gap-2 px-4 py-2 text-xs bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-200 border-b border-red-200 dark:border-red-800">
+          <span>{actionError}</span>
+          <button type="button" className="fx-btn fx-btn-sm" onClick={() => setActionError(null)}>Закрыть</button>
         </div>
       )}
 
