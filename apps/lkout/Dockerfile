@@ -20,6 +20,7 @@ RUN mkdir -p ../../packages/selection/data \
 # ---- рабочий образ ----
 FROM ${NODE_IMAGE}
 ENV NODE_ENV=production \
+    LKOUT_TEST_PROFILES=0 \
     PORT=3000 \
     LK_HOST=0.0.0.0 \
     LK_DATA_DIR=/data

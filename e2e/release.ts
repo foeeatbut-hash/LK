@@ -176,7 +176,7 @@ async function main(): Promise<void> {
       cwd: LKOUT_DIR,
       env: {
         ...process.env, LKOUT_DB: 'postgres', DATABASE_URL: process.env.E2E_PG_LKOUT?.trim() || pgUrl,
-        LKOUT_PORT: String(lkoutPort), LKOUT_INTERNAL_PORT: String(lkoutInternalPort),
+        LKOUT_TEST_PROFILES: '0', LKOUT_PORT: String(lkoutPort), LKOUT_INTERNAL_PORT: String(lkoutInternalPort),
         LK_DATA_DIR: lkoutDataDir, LK_PUBLIC_URL: lkoutBase, LKIN_URL: lkinBase,
         LKOUT_TO_LKIN_KEY: keyOutToIn, LKIN_TO_LKOUT_KEY: keyInToOut,
         SMTP_HOST: '127.0.0.1', SMTP_PORT: String(smtp.port), SMTP_SECURE: 'false', SMTP_FROM: 'no-reply@veza.local',
@@ -191,7 +191,7 @@ async function main(): Promise<void> {
         PORT: String(lkinPort), LKIN_DATA_DIR: lkinDataDir,
         LKOUT_URL: lkoutBase, LKOUT_INTERNAL_URL: lkoutIntBase,
         LKOUT_TO_LKIN_KEY: keyOutToIn, LKIN_TO_LKOUT_KEY: keyInToOut,
-        LKIN_OWNER_SETUP_CODE: ownerCode, DISABLE_HMR: '1',
+        LKIN_OWNER_SETUP_CODE: ownerCode, LKIN_TEST_PROFILES: '0', DISABLE_HMR: '1',
       },
       stdio: 'pipe',
     });

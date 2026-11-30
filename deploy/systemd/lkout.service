@@ -9,6 +9,7 @@ Group=lkout
 WorkingDirectory=/opt/veza/current/apps/lkout
 EnvironmentFile=/etc/veza/lk.env
 Environment=NODE_ENV=production
+Environment=LKOUT_TEST_PROFILES=0
 ExecStart=/usr/bin/npm run start
 Restart=on-failure
 RestartSec=5
