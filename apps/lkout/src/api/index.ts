@@ -68,3 +68,5 @@ export const changePassword: Fn<'changePassword'> = (...args) => rpc('changePass
 export const updateMyProfile: Fn<'updateMyProfile'> = (...args) => rpc('updateMyProfile', args);
 export const listMySessions: Fn<'listMySessions'> = (...args) => rpc('listMySessions', args);
 export const revokeOtherSessions: Fn<'revokeOtherSessions'> = (...args) => rpc('revokeOtherSessions', args);
+export const approveResult: Fn<'approveResult'> = (...args) => rpc('approveResult', args);
+export const returnResult: Fn<'returnResult'> = (...args) => rpc('returnResult', args);

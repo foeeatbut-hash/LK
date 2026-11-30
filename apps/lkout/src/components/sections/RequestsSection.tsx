@@ -23,6 +23,15 @@ import {
   REQUEST_FIELD_STATE_META,
   computeRequestRevisionDiff,
 } from '../../utils/equipmentDocuments';
+import {
+  CORE_STATUS_META,
+  DesignerRequestFlow,
+  formatDeadlineInZone,
+  isDesignerTurn,
+  resolveCoreStatus,
+  type ExtendedSelectionRequest,
+} from './DesignerRequestFlow';
+import { REQUEST_EXTERNAL_LABELS, type RequestStatus as CoreRequestStatus } from '@veza/core';
 import type {
   EquipmentCategory,
   ExecutionType,
@@ -30,7 +39,6 @@ import type {
   HvacProject,
   RequestEquipmentItem,
   RequestFieldState,
-  RequestStatus,
   SelectionRequest,
 } from '../../types/hvac';
 
@@ -54,35 +62,43 @@ interface RequestsSectionProps {
   onDiscussRequestInChat: (req: SelectionRequest) => void;
 }
 
-const STATUS_META: Record<
-  RequestStatus,
-  { label: string; textClass: string; dotClass: string; shortDesc: string }
-> = {
-  draft: {
-    label: 'Черновик',
-    textClass: 'text-[var(--amber-text)]',
-    dotClass: 'bg-[var(--amber)]',
-    shortDesc: 'Можно дополнять поэтапно',
-  },
-  preliminary: {
-    label: 'Предварительный подбор',
-    textClass: 'text-[var(--accent)]',
-    dotClass: 'bg-[var(--accent)]',
-    shortDesc: 'Отправлено по неполным данным',
-  },
-  exact_review: {
-    label: 'На точном подборе',
-    textClass: 'text-[var(--sky-text)]',
-    dotClass: 'bg-[var(--sky)]',
-    shortDesc: 'Полные исходные данные переданы в ВЕЗА',
-  },
-  proposal_ready: {
-    label: 'ТКП готово',
-    textClass: 'text-[var(--green-text)]',
-    dotClass: 'bg-[var(--green)]',
-    shortDesc: 'Листы подбора и коммерческое предложение готовы',
-  },
-};
+// Группы фильтра списка: проектировщик думает не статусами ядра, а «что с ним делать».
+type StatusGroup = 'all' | 'draft' | 'work' | 'answer' | 'result' | 'done';
+
+const GROUPS: Array<{ id: StatusGroup; label: string }> = [
+  { id: 'all', label: 'Все' },
+  { id: 'draft', label: 'Черновики' },
+  { id: 'work', label: 'В работе у ВЕЗА' },
+  { id: 'answer', label: 'Нужен ваш ответ' },
+  { id: 'result', label: 'Результат готов' },
+  { id: 'done', label: 'Завершённые' },
+];
+
+function groupOf(status: CoreRequestStatus): Exclude<StatusGroup, 'all'> {
+  switch (status) {
+    case 'draft':
+      return 'draft';
+    case 'waiting_designer':
+      return 'answer';
+    case 'published':
+      return 'result';
+    case 'approved':
+    case 'closed':
+      return 'done';
+    default:
+      return 'work';
+  }
+}
+
+// Правка данных заявки открыта, пока ход не закончен: после приёмки и закрытия — только чтение.
+const EDITABLE: ReadonlySet<CoreRequestStatus> = new Set([
+  'draft',
+  'pending_confirmation',
+  'submitted',
+  'accepted',
+  'waiting_designer',
+  'returned',
+]);
 
 const EXECUTIONS: ExecutionType[] = [
   'Уточняется',
@@ -111,7 +127,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
   projects,
   activeRequestId,
   projectFilterId,
-  canWrite = true,
+  canWrite: canWriteBase = true,
   compact = false,
   onClearProjectFilter,
   onSelectRequest,
@@ -121,7 +137,8 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
   onDeleteRequest,
   onDiscussRequestInChat,
 }) => {
-  const [statusFilter, setStatusFilter] = useState<RequestStatus | 'all'>('all');
+  const canWrite = canWriteBase;
+  const [statusFilter, setStatusFilter] = useState<StatusGroup>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [validationError, setValidationError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -136,7 +153,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
   const filteredRequests = useMemo(() => {
     return requests.filter((req) => {
       if (projectFilterId && req.projectId !== projectFilterId) return false;
-      if (statusFilter !== 'all' && req.status !== statusFilter) return false;
+      if (statusFilter !== 'all' && groupOf(resolveCoreStatus(req as ExtendedSelectionRequest)) !== statusFilter) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const matchTitle = req.title.toLowerCase().includes(q);
@@ -164,7 +181,11 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
       activeRequest.title,
       activeRequest.items,
     );
-    const statusInfo = STATUS_META[activeRequest.status];
+    const coreStatus = resolveCoreStatus(activeRequest as ExtendedSelectionRequest);
+    const statusInfo = CORE_STATUS_META[coreStatus];
+    const isDraft = coreStatus === 'draft';
+    // Внутри карточки правка закрывается, когда заявка завершена; дальше `canWrite` — «можно ли править».
+    const canWrite = canWriteBase && EDITABLE.has(coreStatus);
 
     const updateField = <K extends keyof SelectionRequest>(
       key: K,
@@ -235,7 +256,6 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
       }
       onUpdateRequest({
         ...activeRequest,
-        status: 'draft',
         allowPartialData: true,
         updatedAt: new Date().toISOString(),
       });
@@ -251,15 +271,14 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
         return;
       }
       const nowIso = new Date().toISOString();
-      const dueAt = new Date(Date.now() + 4 * 3600 * 1000).toISOString();
       setBaselineItemsByReq((prev) => ({ ...prev, [activeRequest.id]: activeRequest.items }));
+      // Срок «ответим до» считает сервер по рабочему календарю; браузер его не задаёт.
       onUpdateRequest({
         ...activeRequest,
         status: 'preliminary',
         completenessLevel: 'preliminary',
         allowPartialData: true,
         turn: 'veza',
-        dueAt,
         updatedAt: nowIso,
         vezaEngineerComment:
           activeRequest.vezaEngineerComment ??
@@ -279,7 +298,6 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
         return;
       }
       const nowIso = new Date().toISOString();
-      const dueAt = new Date(Date.now() + 4 * 3600 * 1000).toISOString();
       setBaselineItemsByReq((prev) => ({ ...prev, [activeRequest.id]: activeRequest.items }));
       onUpdateRequest({
         ...activeRequest,
@@ -287,7 +305,6 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
         completenessLevel: 'final',
         allowPartialData: false,
         turn: 'veza',
-        dueAt,
         updatedAt: nowIso,
         vezaEngineerComment:
           'Полный комплект исходных данных передан инженеру подбора для окончательного подбора, выпуска ТКП и BIM-моделей.',
@@ -317,7 +334,6 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
         revision: nextRev,
         revisions: [snapshot, ...(activeRequest.revisions ?? [])],
         turn: 'veza',
-        dueAt: new Date(Date.now() + 4 * 3600 * 1000).toISOString(),
         updatedAt: nowIso,
       });
       showNotice(`Отправлена редакция ${nextRev} с разницей изменений (${snapshot.changes.length}).`);
@@ -380,31 +396,35 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
             <span aria-hidden="true" className="text-[var(--line-2)]">
               ·
             </span>
-            <span className={`inline-flex items-center gap-1.5 font-semibold ${statusInfo.textClass}`}>
-              <span className={`w-1.5 h-1.5 rounded-full ${statusInfo.dotClass}`} aria-hidden="true" />
-              {statusInfo.label}
+            <span className={`inline-flex items-center gap-1.5 font-semibold ${statusInfo.text}`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${statusInfo.dot}`} aria-hidden="true" />
+              {REQUEST_EXTERNAL_LABELS[coreStatus]}
             </span>
-            {activeRequest.turn && activeRequest.turn !== 'none' && (
-              <span
-                data-testid="request-turn-badge"
-                className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
-                  activeRequest.turn === 'veza'
-                    ? 'bg-[var(--sky-soft)] text-[var(--sky-text)]'
-                    : 'bg-[var(--amber-soft)] text-[var(--amber-text)]'
-                }`}
-              >
-                {activeRequest.turn === 'veza' ? 'Ход ВЕЗА' : 'Ход проектировщика'}
-                {activeRequest.dueAt ? ` · до ${formatDateTimeRu(activeRequest.dueAt)}` : ''}
-              </span>
-            )}
+            <span
+              data-testid="request-turn-badge"
+              className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                isDesignerTurn(coreStatus) ? 'bg-[var(--amber-soft)] text-[var(--amber-text)]' : 'bg-[var(--sky-soft)] text-[var(--sky-text)]'
+              }`}
+            >
+              {isDesignerTurn(coreStatus) ? 'Ход проектировщика' : 'Ход ВЕЗА'}
+            </span>
             {!canWrite && (
               <span className="inline-flex items-center gap-1 text-[var(--text-3)] ml-1">
                 <Lock className="w-3 h-3" aria-hidden="true" />
-                Только чтение
+                {canWriteBase ? 'Заявка завершена: только чтение' : 'Только чтение'}
               </span>
             )}
           </div>
         </div>
+
+        {!isDraft && (
+          <DesignerRequestFlow
+            request={activeRequest as ExtendedSelectionRequest}
+            canWrite={canWriteBase}
+            onDiscuss={() => onDiscussRequestInChat(activeRequest)}
+            onStatusChanged={() => onUpdateRequest(activeRequest)}
+          />
+        )}
 
         {/* Completeness progress bar & open parameters summary */}
         <div className="bg-[var(--side)] border border-[var(--line)] rounded-xl p-4 space-y-2.5">
@@ -562,7 +582,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--line)]">
                       <div className="flex items-center gap-2 text-xs">
-                        {activeRequest.status === 'draft' && activeRequest.items.length > 1 && canWrite && (
+                        {isDraft && activeRequest.items.length > 1 && canWrite && (
                           <input
                             type="checkbox"
                             aria-label={`Выбрать систему ${item.systemTag} для частичной отправки`}
@@ -962,7 +982,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
         <div className="pt-4 border-t border-[var(--line)] flex flex-wrap items-center justify-between gap-2.5">
           {canWrite ? (
             <div className="flex flex-wrap items-center gap-2">
-              {activeRequest.status === 'draft' ? (
+              {isDraft ? (
                 <>
                   <button
                     type="button"
@@ -1025,7 +1045,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
             </div>
           ) : (
             <span className="text-xs text-[var(--text-3)]">
-              Изменение заявки недоступно для вашей роли.
+              {canWriteBase ? 'Заявка завершена, править её уже нельзя.' : 'Изменение заявки недоступно для вашей роли.'}
             </span>
           )}
 
@@ -1059,8 +1079,13 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
   }
 
   // List View of Requests & Drafts
-  const draftCount = requests.filter((r) => r.status === 'draft').length;
-  const prelimCount = requests.filter((r) => r.status === 'preliminary').length;
+  const groupCounts = requests.reduce<Record<string, number>>((acc, r) => {
+    const g = groupOf(resolveCoreStatus(r as ExtendedSelectionRequest));
+    acc[g] = (acc[g] ?? 0) + 1;
+    return acc;
+  }, {});
+  // «Нужен ваш ответ» и «Результат готов» — те, где следующий ход за пользователем.
+  const needsYou = (groupCounts.answer ?? 0) + (groupCounts.result ?? 0);
 
   return (
     <div className="space-y-4">
@@ -1114,30 +1139,33 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
         </div>
       )}
 
-      {/* Status Filter Segmented Controls */}
-      <div className="flex flex-wrap items-center gap-1 p-1 bg-[var(--side)] border border-[var(--line)] rounded-lg">
-        {(
-          [
-            { id: 'all', label: `Все (${requests.length})` },
-            { id: 'draft', label: `Черновики (${draftCount})` },
-            { id: 'preliminary', label: `Предварительные (${prelimCount})` },
-            { id: 'exact_review', label: 'Точный подбор' },
-            { id: 'proposal_ready', label: 'ТКП готово' },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setStatusFilter(tab.id)}
-            className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-              statusFilter === tab.id
-                ? 'bg-[var(--surface)] text-[var(--text)] border border-[var(--line)]'
-                : 'text-[var(--text-2)] hover:text-[var(--text)] border border-transparent'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {needsYou > 0 && statusFilter === 'all' && (
+        <p role="status" className="px-3 py-2 text-xs rounded-lg bg-[var(--amber-soft)] text-[var(--amber-text)] font-medium">
+          {needsYou === 1 ? 'Одна заявка ждёт вашего хода' : `Заявок, которые ждут вашего хода: ${needsYou}`}
+        </p>
+      )}
+
+      {/* Фильтр по этапу */}
+      <div role="group" aria-label="Фильтр заявок по этапу" className="flex flex-wrap items-center gap-1 p-1 bg-[var(--side)] border border-[var(--line)] rounded-lg">
+        {GROUPS.map((tab) => {
+          const count = tab.id === 'all' ? requests.length : groupCounts[tab.id] ?? 0;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              aria-pressed={statusFilter === tab.id}
+              onClick={() => setStatusFilter(tab.id)}
+              className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                statusFilter === tab.id
+                  ? 'bg-[var(--surface)] text-[var(--text)] border border-[var(--line)]'
+                  : 'text-[var(--text-2)] hover:text-[var(--text)] border border-transparent'
+              }`}
+            >
+              {tab.label}
+              <span className="ml-1 font-mono-tech font-normal text-[var(--text-3)]">{count}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Requests List */}
@@ -1164,8 +1192,10 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
         <div className="space-y-2.5">
           {filteredRequests.map((req) => {
             const comp = evaluateRequestCompleteness(req.title, req.items);
-            const meta = STATUS_META[req.status];
+            const coreStatus = resolveCoreStatus(req as ExtendedSelectionRequest);
+            const meta = CORE_STATUS_META[coreStatus];
             const project = projects.find((p) => p.id === req.projectId);
+            const due = coreStatus === 'submitted' || coreStatus === 'accepted' || coreStatus === 'returned' ? formatDeadlineInZone(req.dueAt) : null;
 
             return (
               <article
@@ -1179,9 +1209,9 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                         {req.code}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span className={`inline-flex items-center gap-1.5 font-semibold ${meta.textClass}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} aria-hidden="true" />
-                        {meta.label}
+                      <span className={`inline-flex items-center gap-1.5 font-semibold ${meta.text}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${meta.dot}`} aria-hidden="true" />
+                        {REQUEST_EXTERNAL_LABELS[coreStatus]}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="truncate">{project?.name ?? 'Без проекта'}</span>
@@ -1201,9 +1231,13 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
                     onClick={() => onSelectRequest(req.id)}
                     className="px-3 py-1.5 text-xs font-semibold text-[var(--accent)] bg-[var(--accent-soft)] hover:bg-[var(--sel)] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    {canWrite && (req.status === 'draft' || req.status === 'preliminary')
-                      ? 'Дополнить'
-                      : 'Открыть'}
+                    {coreStatus === 'waiting_designer'
+                      ? 'Ответить'
+                      : coreStatus === 'published'
+                        ? 'Принять результат'
+                        : canWrite && EDITABLE.has(coreStatus)
+                          ? 'Дополнить'
+                          : 'Открыть'}
                   </button>
                 </div>
 
@@ -1243,7 +1277,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
 
                   <span className="inline-flex items-center gap-1 text-[var(--text-3)] shrink-0 font-mono-tech">
                     <Clock className="w-3 h-3" aria-hidden="true" />
-                    {formatRelativeTimeRu(req.updatedAt)}
+                    {due ? `ответим до ${due}` : formatRelativeTimeRu(req.updatedAt)}
                   </span>
                 </div>
               </article>

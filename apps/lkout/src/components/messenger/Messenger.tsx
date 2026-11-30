@@ -12,7 +12,7 @@ import {
 import type { HashtagRef } from '@veza/core';
 import { fetchChatThreads, searchChat } from '../../api';
 import type { ChatSearchHit } from '../../api/chat';
-import { canEditMessage, unreadMessages, type SyncMessage } from '../../../server/chatSync';
+import { canEditMessage, unreadMessages, type SyncMessage } from '../../../server/chatModel';
 import type { ChatThread, HvacProject, SelectionRequest, UserProfile } from '../../types/hvac';
 import { buildRows, requestNumberOf, type FeedRow } from '../../utils/chatView';
 import { Composer, type ComposerHandle } from './Composer';

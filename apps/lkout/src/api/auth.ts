@@ -512,6 +512,9 @@ export async function signInWithPassword(
     if (!user || !getRuntime().verifyPassword(savedPass, password)) {
       throw new ApiError('FORBIDDEN', 'Неверная электронная почта или пароль.');
     }
+    if ((user as { accessStatus?: string }).accessStatus === 'rejected') {
+      throw new ApiError('FORBIDDEN', 'Доступ в кабинет отклонён. Обратитесь к представителю ВЕЗА.');
+    }
 
     const nowIso = new Date().toISOString();
     for (const s of db.sessions) {

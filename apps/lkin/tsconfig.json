@@ -18,7 +18,11 @@
     "paths": {
       "@/*": [
         "./*"
-      ]
+      ],
+      "@veza/core": [
+        "../../packages/core/src/index.ts"
+      ],
+      "@veza/selection": ["../../packages/selection/src/index.ts"]
     },
     "allowImportingTsExtensions": true,
     "noEmit": true

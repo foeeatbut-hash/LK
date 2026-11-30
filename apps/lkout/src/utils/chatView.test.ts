@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { SyncMessage } from '../../server/chatSync';
+import type { SyncMessage } from '../../server/chatModel';
 import {
   applySuggestion,
   buildRows,

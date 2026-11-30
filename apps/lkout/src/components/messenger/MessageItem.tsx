@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { HashtagRef } from '@veza/core';
-import type { SyncMessage } from '../../../server/chatSync';
+import type { SyncMessage } from '../../../server/chatModel';
 import type { ChatAttachment, ChatParticipant, RequestStatus, SelectionRequest } from '../../types/hvac';
 import { fullDateLabel, highlightParts, timeLabel, tokenizeText } from '../../utils/chatView';
 

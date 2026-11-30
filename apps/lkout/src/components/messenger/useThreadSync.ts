@@ -25,7 +25,7 @@ import {
   type SyncErrorCode,
   type SyncMessage,
   type ThreadSyncState,
-} from '../../../server/chatSync';
+} from '../../../server/chatModel';
 import type { ChatAttachment, ChatMessage, ChatThread } from '../../types/hvac';
 import type { PreparedFile } from './files';
 

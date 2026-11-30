@@ -2,7 +2,7 @@
 // Здесь только работа с данными (`MockDbState`); обёртки с проверкой входа,
 // задержкой и журналом — в local.ts. Порядок, версии и страницы — по правилам
 // server/chatSync.ts, одним кодом с браузером.
-import { parseHashtags, hashtagKey } from '@veza/core';
+import { parseHashtags } from '@veza/core';
 import {
   EDIT_WINDOW_MS,
   MAX_PINNED,
@@ -15,7 +15,7 @@ import {
   selectPage,
   unreadMessages,
   type PageQuery,
-} from '../../server/chatSync';
+} from '../../server/chatModel';
 import type {
   ChatAttachment,
   ChatMessage,
@@ -27,7 +27,7 @@ import type {
 } from '../types/hvac';
 import type { UserProfile } from '../types/domain';
 import { ApiError } from './client';
-import { requestNumberOf } from '../utils/chatView';
+import { hashtagKey, requestNumberOf } from '../utils/chatView';
 import type { MockDbState } from './mockDb';
 import { can, isVezaStaff } from './permissions';
 
@@ -121,9 +121,33 @@ function requireThread(db: MockDbState, user: UserProfile, threadId: string): Ch
 
 /** Достраивает `seq`/`rev` у данных старого вида; повторный вызов ничего не меняет. */
 function prepare(thread: ChatThread): void {
+  repairLegacy(thread);
   const n = normalizeMessages(thread.messages);
   if (n.messages !== thread.messages) thread.messages = n.messages;
   thread.rev = Math.max(thread.rev ?? 0, n.rev);
+}
+
+/** Темы и сообщения, созданные другими частями сервера (кабинет сотрудника
+ *  пишет вопрос инженера прямо в `db.threads`), могут быть без части полей. */
+function repairLegacy(thread: ChatThread): void {
+  const t = thread as ChatThread & { title?: string };
+  thread.subject ??= t.title ?? 'Переписка по заявке';
+  thread.vezaPhoneExt ??= '';
+  thread.messages ??= [];
+  for (const raw of thread.messages) {
+    const m = raw as ChatMessage & { createdAt?: string };
+    m.timestamp ??= m.createdAt ?? thread.updatedAt ?? new Date().toISOString();
+    m.text ??= '';
+    m.authorName ??= 'ВЕЗА';
+    if (!m.sender) m.sender = m.authorRole?.startsWith('veza') || m.authorRole?.includes('ВЕЗА') ? 'veza' : 'user';
+  }
+  if (!thread.vezaSpecialist) {
+    const v = [...thread.messages].reverse().find((m) => m.sender === 'veza');
+    thread.vezaSpecialist = v?.authorName ?? 'Инженер ВЕЗА';
+  }
+  thread.vezaRole ??= 'Инженер ВЕЗА';
+  if (typeof thread.unreadCount !== 'number') thread.unreadCount = 0;
+  thread.updatedAt ??= new Date().toISOString();
 }
 
 function visibleMessages(thread: ChatThread, user: UserProfile): ChatMessage[] {

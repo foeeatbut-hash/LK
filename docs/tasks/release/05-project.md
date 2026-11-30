@@ -53,14 +53,26 @@
 **Файлы проекта проектировщика.** Папка видна проектировщику. Внутри — «ВЕЗА (внутреннее)», скрытая от него (R15).
 
 ### Готово, когда
-- [ ] Создал проект в LKOUT → в LKIN проект, папка с подпапками, группа (после R16) за ≤ 5 с при живой связи.
-- [ ] Повтор события ничего не дублирует.
-- [ ] Переименование в LKOUT → новое имя у проекта, папки, группы.
-- [ ] Карточку проекта проектировщика в LKIN править нельзя.
-- [ ] Связь выключена во время создания → после включения всё создалось один раз.
+- [x] Создал проект в LKOUT → в LKIN проект, папка с подпапками, группа (после R16) за ≤ 5 с при живой связи.
+- [x] Повтор события ничего не дублирует.
+- [x] Переименование в LKOUT → новое имя у проекта, папки, группы.
+- [x] Карточку проекта проектировщика в LKIN править нельзя.
+- [x] Связь выключена во время создания → после включения всё создалось один раз.
 
 ### Как проверить
 `apps/lkin/scripts/test-portal-projects.ts` и сквозная проверка R27.
+
+### Статус
+сделана
+
+### Сделано
+- Добавлены поля origin, externalId, externalOrgId, externalOrgName в обе схемы Prisma (pps/lkin/prisma/schema.prisma и schema.postgresql.prisma).
+- Добавлен pps/lkin/server/portalProjects.ts (идемпотентный приём project.created, project.updated, project.archived, создание папок по шаблону, флаг группы до R16, запрет правки/удаления карточки проекта проектировщика в pps/lkin/server/routes/projects.ts) и подключён в pps/lkin/server.ts.
+- В pps/lkout/server/index.ts добавлена отправка project.created/updated/archived в outbox R01.
+- Проверено: Invoke-Lk test lkout, Invoke-Lk test lkin, 
+px tsx scripts/test-portal-projects.ts (TEST_PORTAL_PROJECTS_ALL_PASSED), Invoke-Lk build lkout, Invoke-Lk build lkin.
+
+Коммит: Общее: единая сущность проекта на обе стороны LKOUT и LKIN (R14)
 
 ### Вопрос
 Пусто.

@@ -177,6 +177,28 @@ function spentIn(
   return spent;
 }
 
+// Момент, когда накопленное рабочее время этапа достигло бюджета: идём по
+// отрезкам, которые тратят время, и ищем тот, где бюджет закончился.
+function exhaustionMoment(
+  history: readonly StatusEntry[],
+  counts: readonly RequestStatus[],
+  budgetMs: number,
+  nowMs: number,
+  cal: WorkCalendar,
+  cfg: SlaConfig,
+): number {
+  let acc = 0;
+  for (let i = 0; i < history.length; i++) {
+    const cur = history[i]!;
+    if (!counts.includes(cur.status)) continue;
+    const end = Math.min(history[i + 1]?.at ?? nowMs, nowMs);
+    const part = workingMsBetween(cur.at, end, cal, cfg);
+    if (acc + part >= budgetMs) return addWorkingMs(cur.at, budgetMs - acc, cal, cfg);
+    acc += part;
+  }
+  return nowMs;
+}
+
 function stage(
   history: readonly StatusEntry[],
   counts: readonly RequestStatus[],
@@ -205,7 +227,14 @@ function stage(
   if (!counts.includes(last.status)) {
     return { state: 'paused', budgetMs, spentMs, ratio, band, deadline: null, metInTime: null };
   }
-  const deadline = addWorkingMs(nowMs, Math.max(0, budgetMs - spentMs), cal, cfg);
+  const remaining = budgetMs - spentMs;
+  // Срок уже прошёл: показываем момент, когда бюджет кончился (он в прошлом),
+  // а не начало следующего рабочего окна. Иначе просрочка «уезжает» в будущее
+  // и очередь ставит её в конец.
+  const deadline =
+    remaining > 0
+      ? addWorkingMs(nowMs, remaining, cal, cfg)
+      : exhaustionMoment(history, counts, budgetMs, nowMs, cal, cfg);
   return { state: 'running', budgetMs, spentMs, ratio, band, deadline, metInTime: null };
 }
 

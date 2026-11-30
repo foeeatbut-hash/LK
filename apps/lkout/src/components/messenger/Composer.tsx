@@ -18,7 +18,7 @@ import {
   triggerAt,
   type TriggerMatch,
 } from '../../utils/chatView';
-import { MAX_TEXT_LENGTH } from '../../../server/chatSync';
+import { MAX_TEXT_LENGTH } from '../../../server/chatModel';
 import { FileProblem, prepareFile, type PreparedFile } from './files';
 import type { SendInput } from './useThreadSync';
 

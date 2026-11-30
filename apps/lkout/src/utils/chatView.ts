@@ -1,7 +1,7 @@
 // Представление переписки: строки ленты, разбор текста, подсказки в поле ввода.
 // Чистые функции, чтобы проверять их без браузера.
 import { parseHashtags, type HashtagRef } from '@veza/core';
-import type { SyncMessage } from '../../server/chatSync';
+import type { SyncMessage } from '../../server/chatModel';
 
 /** Сообщения одного автора идут одним блоком, если пауза не больше этого. */
 export const GROUP_GAP_MS = 5 * 60 * 1000;
@@ -234,4 +234,18 @@ export function formatBytes(bytes: number): string {
 export function requestNumberOf(code: string): number | null {
   const m = /(\d+)(?!.*\d)/.exec(code);
   return m ? Number(m[1]) : null;
+}
+
+/** Ключ хэштега: `#З-12` и `#з12` дают один ключ. */
+export function hashtagKey(ref: HashtagRef): string {
+  switch (ref.kind) {
+    case 'department':
+      return `dep:${ref.code.toLowerCase()}`;
+    case 'request':
+      return `req:${ref.number}`;
+    case 'position':
+      return `pos:${ref.number}`;
+    default:
+      return `free:${ref.tag}`;
+  }
 }

@@ -80,16 +80,27 @@ export interface EventEnvelope { id: string; source: 'lkout' | 'lkin'; event: Do
   - LKOUT — журнал.
 
 ### Готово, когда
-- [ ] Без ключа, с чужим ключом или с чужого адреса — отказ с правильным кодом.
-- [ ] Ключ `previous` работает до `previousUntil` и не работает после.
-- [ ] Повтор запроса с тем же `X-Request-Id` возвращает тот же ответ и не меняет данные второй раз.
-- [ ] Событие, созданное при выключенной второй стороне, доходит после её включения ровно один раз.
-- [ ] События одного проекта применяются по порядку.
-- [ ] Ключи не попадают в журналы и ответы.
+- [x] Без ключа, с чужим ключом или с чужого адреса — отказ с правильным кодом.
+- [x] Ключ `previous` работает до `previousUntil` и не работает после.
+- [x] Повтор запроса с тем же `X-Request-Id` возвращает тот же ответ и не меняет данные второй раз.
+- [x] Событие, созданное при выключенной второй стороне, доходит после её включения ровно один раз.
+- [x] События одного проекта применяются по порядку.
+- [x] Ключи не попадают в журналы и ответы.
 
 ### Как проверить
 - Проверки `packages/core` на `encodeActor` и `decodeActor`.
 - Новый `apps/lkout/server/service.test.ts` и `apps/lkin/scripts/test-service-link.ts`: оба сервера поднимаются в одном процессе проверки на разных портах. Проверяются отказ, повтор, доставка после остановки и запуска получателя, порядок.
+
+### Статус
+сделана
+
+### Сделано
+- Добавлен `packages/core/src/service.ts` (`ActorRef`, `ServiceHeaders`, `encodeActor`, `decodeActor`, `EventEnvelope`, правила маршрутизации и расписание повторов) с экспортом в `packages/core/src/index.ts` и тестами `packages/core/src/service.test.ts`.
+- Реализованы модули `server/service/{keys,client,outbox,inbox}.ts` в `apps/lkout` и `apps/lkin` (плюс `apps/lkin/server/service/routes.ts`), подключены в `apps/lkout/server/index.ts` и `apps/lkin/server.ts`, добавлен алиас `@veza/core` в `apps/lkin/tsconfig.json`; очереди outbox/inbox хранятся в файлах JSON в папке данных сервера, чтобы работать одинаково с SQLite и PostgreSQL до R02.
+- Обновлён `local/lk.ps1`: передаётся общий `SERVICE_KEYS_FILE` и адреса серверов, а команда `open lkout` поднимает также LKIN.
+- Проверено: `Invoke-Lk test lkout` (core 68/68, selection 23/23, lkout 73/73 включая `apps/lkout/server/service.test.ts`), `Invoke-Lk test lkin`, `Invoke-Lk build` и `npx tsx scripts/test-service-link.ts`.
+
+Коммит: Общее: ключи службы и доставка событий между LKOUT и LKIN (R01)
 
 ### Вопрос
 Пусто.

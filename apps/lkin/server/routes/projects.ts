@@ -1,3 +1,4 @@
+import { rejectDesignerProjectEdit } from '../portalProjects.js';
 import { isPrivilegedUser } from '../accessPolicy.js';
 import type { Express, Request, Response } from 'express';
 import { getPrisma } from '../context.js';
@@ -87,6 +88,8 @@ export function registerProjectRoutes(app: Express, deps: ProjectDeps): void {
     if (!(await enforce(req, res, 'project.manage'))) return;
     try {
       const { id } = req.params;
+    const currentProject = await prisma.project.findUnique({ where: { id } });
+    if (rejectDesignerProjectEdit(res, currentProject)) return;
       const { name, code, customer, contractor, description, info, status } = req.body;
       const expectedVersion = expectedVersionOf(req.body?.expectedVersion);
       if (expectedVersion === null) return badVersion(res);
@@ -126,6 +129,7 @@ export function registerProjectRoutes(app: Express, deps: ProjectDeps): void {
       const doomed = await prisma.project.findUnique({ where: { id } });
       // Общий диск — не проект, а место хранения: его удаление унесло бы файлы всего отдела
       if (doomed?.system) return res.status(400).json({ error: 'Служебный проект удалить нельзя' });
+    if (rejectDesignerProjectEdit(res, doomed)) return;
       if (doomed) await ensureSharing(prisma);
       const userId = String((req as any).authUser?.id || '');
       const diskProjectId = await ensureDiskProject();

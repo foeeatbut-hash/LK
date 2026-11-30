@@ -20,6 +20,7 @@ export const RPC_NAMES = [
   'verifyInviteEmailCode', 'completeInviteRegistration', 'signInWithPassword', 'signOut',
   'requestPasswordReset', 'confirmPasswordReset', 'changePassword', 'updateMyProfile',
   'listMySessions', 'revokeOtherSessions',
+  'approveResult', 'returnResult',
 ] as const;
 
 export type RpcName = (typeof RPC_NAMES)[number];
