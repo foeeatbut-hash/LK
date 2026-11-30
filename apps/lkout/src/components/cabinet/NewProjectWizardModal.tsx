@@ -43,6 +43,8 @@ import {
   parseProjectImportJson,
   SAMPLE_PROJECT_EXPORT_JSON,
 } from '../../utils/projectJsonImport';
+import { ModalRoot } from '../ModalRoot';
+import { shortProjectName } from '../../utils/timeFormat';
 
 export interface NewProjectWizardResult {
   project: Omit<HvacProject, 'id'>;
@@ -56,6 +58,14 @@ interface NewProjectWizardModalProps {
   colleagues: UserProfile[];
   onClose: () => void;
   onComplete: (result: NewProjectWizardResult) => Promise<void> | void;
+}
+
+/** Срок выдачи по умолчанию: через 30 дней от сегодняшнего дня (локальная дата). */
+function defaultDeadline(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 30);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 const STAGES: HvacProject['stage'][] = [
@@ -81,7 +91,7 @@ export const NewProjectWizardModal: React.FC<NewProjectWizardModalProps> = ({
   const [city, setCity] = useState('Москва');
   const [stage, setStage] = useState<HvacProject['stage']>('Стадия П');
   const [buildingType, setBuildingType] = useState<BuildingType>('Общественное / офисы');
-  const [deadline, setDeadline] = useState('2026-12-28');
+  const [deadline, setDeadline] = useState(defaultDeadline);
   const [color, setColor] = useState('#2B7A34');
   const [description, setDescription] = useState('');
 
@@ -122,7 +132,7 @@ export const NewProjectWizardModal: React.FC<NewProjectWizardModalProps> = ({
     setCity('Москва');
     setStage('Стадия П');
     setBuildingType('Общественное / офисы');
-    setDeadline('2026-12-28');
+    setDeadline(defaultDeadline());
     setColor('#2B7A34');
     setDescription('');
     setImportedMeta(null);
@@ -161,6 +171,15 @@ export const NewProjectWizardModal: React.FC<NewProjectWizardModalProps> = ({
       ),
     [colleagues, currentUser],
   );
+
+  const isDirty =
+    name.trim() !== '' ||
+    code.trim() !== '' ||
+    description.trim() !== '' ||
+    stagedRooms.length > 0 ||
+    stagedSystems.length > 0 ||
+    pasteText.trim() !== '' ||
+    inviteEmailsText.trim() !== '';
 
   if (!open) return null;
 
@@ -231,11 +250,11 @@ export const NewProjectWizardModal: React.FC<NewProjectWizardModalProps> = ({
           return;
         }
       }
-      // Demo recognition for PDF/XLSX binary uploads
-      const roomsRes = parseExcelRooms(SAMPLE_EXCEL_ROOMS_TSV, 'draft-proj', `${file.name} · стр. 1`);
-      const sysRes = parseExcelSystems(SAMPLE_EXCEL_SYSTEMS_TSV, 'draft-proj', `${file.name} · стр. 2`);
-      setStagedRooms(roomsRes.rooms);
-      setStagedSystems(sysRes.systems);
+      // Настоящий .xlsx/.pdf здесь не читается: подставлять выдуманные данные нельзя.
+      setUploadedFileName(null);
+      setError(
+        'Этот файл пока не читается. Скопируйте таблицу в Excel (Ctrl+C) и вставьте ниже или сохраните лист как текст с разделителями табуляции.',
+      );
     };
     reader.readAsText(file);
   };
@@ -308,7 +327,7 @@ export const NewProjectWizardModal: React.FC<NewProjectWizardModalProps> = ({
     setSubmitting(true);
     try {
       const trimmedName = name.trim();
-      const trimmedShort = shortName.trim() || trimmedName.slice(0, 28);
+      const trimmedShort = shortName.trim() || shortProjectName(trimmedName);
       const trimmedCode = code.trim() || undefined;
       const baseSettings = buildDefaultProjectSettings({
         city: city.trim(),
@@ -351,7 +370,7 @@ export const NewProjectWizardModal: React.FC<NewProjectWizardModalProps> = ({
           generalDesigner: importedMeta?.generalDesigner,
           gip: importedMeta?.gip,
           winterDesignTempC: settings.climate.winterC,
-          deadline: deadline || '2026-12-28',
+          deadline: deadline || defaultDeadline(),
           curatorName: regionalManager,
           invitedUserIds: selectedMemberIds,
           systemsSummary:
@@ -378,11 +397,8 @@ export const NewProjectWizardModal: React.FC<NewProjectWizardModalProps> = ({
   };
 
   return (
-    <div
+    <ModalRoot onClose={onClose} blockClose={submitting || isDirty}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 sm:p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
     >
       <div
         role="dialog"
@@ -1053,6 +1069,6 @@ export const NewProjectWizardModal: React.FC<NewProjectWizardModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </ModalRoot>
   );
 };

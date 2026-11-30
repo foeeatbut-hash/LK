@@ -136,7 +136,7 @@ export class CatalogSyncService {
     if (!fs.existsSync(this.filePath)) return null;
     try {
       const p = JSON.parse(fs.readFileSync(this.filePath, 'utf8')) as PublishedCatalogSnapshot;
-      if (!p?.snapshot || p.snapshot.schema !== 1 || !p.hash) return null;
+      if (!p?.snapshot || p.snapshot.schema !== 1 || !p.hash || snapshotHash(p.snapshot) !== p.hash) return null;
       return { edition: p.edition, hash: p.hash, builtAt: p.builtAt, source: 'remote', snapshot: p.snapshot };
     } catch { return null; }
   }
@@ -144,7 +144,7 @@ export class CatalogSyncService {
   private saveToDisk(data: PublishedCatalogSnapshot): void {
     fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
     const tmp = `${this.filePath}.tmp.${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify(data), 'utf8');
+    fs.writeFileSync(tmp, JSON.stringify(data), { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(tmp, this.filePath);
   }
 
@@ -164,6 +164,10 @@ export class CatalogSyncService {
         `/api/service/catalog/snapshot${have}`, undefined, { kind: 'system' }, { method: 'GET' },
       );
       if (res.status === 304 || !res.ok || !res.data?.snapshot || res.data.snapshot.schema !== 1 || !res.data.hash) return false;
+      if (snapshotHash(res.data.snapshot) !== res.data.hash) {
+        this.log(`[Каталог] Снимок ${res.data.edition} отклонён: контрольная сумма не совпала`);
+        return false;
+      }
       const incoming: PublishedCatalogSnapshot = {
         edition: res.data.edition, hash: res.data.hash, builtAt: res.data.builtAt,
         publication: res.data.publication, snapshot: res.data.snapshot,

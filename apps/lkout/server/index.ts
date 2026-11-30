@@ -7,9 +7,10 @@ import type { HvacProject } from '../src/types/hvac';
 //
 // Хранилище — файл data/state.json. Переход на PostgreSQL — шаг С1 плана.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { randomBytes, scryptSync, timingSafeEqual, randomInt } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual, randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 import * as Api from '../src/api/local';
 import { ApiError, setApiSimConfig } from '../src/api/client';
@@ -61,6 +62,8 @@ const INTERNAL_HOST = process.env.LKOUT_INTERNAL_HOST ?? '127.0.0.1';
 const COOKIE = 'lk_session';
 const SESSION_DAYS = 30;
 const MAX_BODY = 5 * 1024 * 1024;
+const MAX_PASSWORD_LENGTH = 200;
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
 
 let sessions: Record<string, StoredSession> = {};
 let storage: LkoutStorage;
@@ -77,8 +80,15 @@ function hashPassword(password: string): string {
   return `scrypt$${salt.toString('hex')}$${hash.toString('hex')}`;
 }
 
+const DUMMY_SALT = randomBytes(16);
+
 function verifyPassword(stored: string | undefined, password: string): boolean {
-  if (!stored?.startsWith('scrypt$')) return false;
+  if (password.length > MAX_PASSWORD_LENGTH) return false;
+  if (!stored?.startsWith('scrypt$')) {
+    // Неизвестная почта отвечает так же долго, как известная: по времени ответа нельзя узнать, кто зарегистрирован.
+    scryptSync(password, DUMMY_SALT, 64);
+    return false;
+  }
   const [, saltHex, hashHex] = stored.split('$');
   const expected = Buffer.from(hashHex, 'hex');
   const actual = scryptSync(password, Buffer.from(saltHex, 'hex'), expected.length);
@@ -114,8 +124,17 @@ function sendMail(mail: { to: string; subject: string; text: string }): void {
   }
 }
 
+let activeSessionId: string | null = null;
+
+/** Код подтверждения в хранилище лежит только в виде HMAC с секретом сервера. */
+function hashCode(code: string): string {
+  return createHmac('sha256', mailSigningSecret).update(code.trim()).digest('hex');
+}
+
 configureRuntime({
   trustActorArgument: false,
+  currentSessionId: () => activeSessionId,
+  hashCode,
   hashPassword,
   verifyPassword,
   makeCode: () => String(randomInt(0, 1_000_000)).padStart(6, '0'),
@@ -188,7 +207,8 @@ async function loadState(): Promise<void> {
   if (stored) {
     replaceDb(stored.db);
     eventLog.seed(stored.events ?? []);
-    sessions = stored.sessions ?? {};
+    // Сессии прежних версий лежали под самим токеном; теперь ключ — SHA-256 (64 hex-знака). Старые гасим.
+    sessions = Object.fromEntries(Object.entries(stored.sessions ?? {}).filter(([k]) => /^[0-9a-f]{64}$/.test(k)));
   } else {
     replaceDb(bootstrapState());
     eventLog.seed([]);
@@ -266,27 +286,44 @@ function scheduleSave(): void {
 
 // ---------- сессии ----------
 
+function safeDecode(value: string): string | null {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
 function readCookie(req: IncomingMessage, name: string): string | null {
   const header = req.headers.cookie ?? '';
   for (const part of header.split(';')) {
     const [k, ...v] = part.trim().split('=');
-    if (k === name) return decodeURIComponent(v.join('='));
+    if (k === name) return safeDecode(v.join('='));
   }
   return null;
 }
 
-function sessionUser(req: IncomingMessage): { token: string; userId: string } | null {
+/** В хранилище сессия лежит под SHA-256 от токена из cookie: утечка копии данных не даёт войти. */
+function sessionKey(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function sessionUser(req: IncomingMessage): { token: string; userId: string; sessionId?: string } | null {
   const token = readCookie(req, COOKIE);
   if (!token) return null;
-  const s = sessions[token];
+  const key = sessionKey(token);
+  const s = sessions[key];
   if (!s) return null;
   const ageMs = Date.now() - Date.parse(s.createdAt);
-  const user = getDb().users.find((u) => u.id === s.userId);
-  if (ageMs > SESSION_DAYS * 86_400_000 || !user || isVezaStaff(user)) {
-    delete sessions[token];
+  const db = getDb();
+  const user = db.users.find((u) => u.id === s.userId);
+  // Устройство убрали из списка («Завершить остальные», смена пароля) — cookie перестаёт работать.
+  const revoked = s.sessionId !== undefined && !db.sessions.some((x) => x.id === s.sessionId);
+  if (ageMs > SESSION_DAYS * 86_400_000 || !user || isVezaStaff(user) || revoked) {
+    delete sessions[key];
     return null;
   }
-  return { token, userId: s.userId };
+  return { token: key, userId: s.userId, sessionId: s.sessionId };
 }
 
 function sessionCookie(token: string, maxAgeSec: number, req: IncomingMessage): string {
@@ -301,6 +338,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown, headers: R
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
     ...headers,
   });
   res.end(data);
@@ -331,6 +369,88 @@ function statusFor(err: ApiError): number {
     default:
       return 503;
   }
+}
+
+/** Отмечает активность устройства (не чаще раза в минуту). */
+function touchSession(sessionId: string): void {
+  const entry = getDb().sessions.find((x) => x.id === sessionId);
+  if (!entry) return;
+  const now = Date.now();
+  if (now - Date.parse(entry.lastActiveAt) > 60_000) entry.lastActiveAt = new Date(now).toISOString();
+}
+
+// ---------- ограничение частоты и чужие сайты ----------
+
+const TRUST_PROXY = process.env.LK_TRUST_PROXY === '1';
+
+function clientIp(req: IncomingMessage): string {
+  if (TRUST_PROXY) {
+    const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim();
+    if (forwarded) return forwarded;
+  }
+  return req.socket.remoteAddress ?? 'unknown';
+}
+
+// Вход по паролю ограничивает LoginRateLimiter; здесь — остальные операции с кодами и ссылками.
+const RATE_RULES: Record<string, { limit: number; windowMs: number }> = {
+  verifyInviteEmailCode: { limit: 10, windowMs: 10 * 60_000 },
+  completeInviteRegistration: { limit: 10, windowMs: 10 * 60_000 },
+  confirmPasswordReset: { limit: 10, windowMs: 10 * 60_000 },
+  sendInviteVerificationCode: { limit: 5, windowMs: 10 * 60_000 },
+  requestPasswordReset: { limit: 5, windowMs: 10 * 60_000 },
+  requestNewInviteLink: { limit: 5, windowMs: 10 * 60_000 },
+  validateInviteToken: { limit: 30, windowMs: 10 * 60_000 },
+  'rep-links:view': { limit: 60, windowMs: 10 * 60_000 },
+  'rep-links:send-code': { limit: 10, windowMs: 10 * 60_000 },
+  'rep-links:register': { limit: 10, windowMs: 10 * 60_000 },
+};
+const rateHits = new Map<string, number[]>();
+
+/** Через сколько секунд можно повторить, или 0, если запрос разрешён. */
+function rateLimited(name: string, ip: string, now = Date.now()): number {
+  const rule = RATE_RULES[name];
+  if (!rule) return 0;
+  const key = `${name}|${ip}`;
+  const hits = (rateHits.get(key) ?? []).filter((t) => now - t < rule.windowMs);
+  if (hits.length >= rule.limit) {
+    rateHits.set(key, hits);
+    return Math.ceil((rule.windowMs - (now - hits[0])) / 1000);
+  }
+  hits.push(now);
+  rateHits.set(key, hits);
+  return 0;
+}
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, hits] of rateHits) {
+    const rule = RATE_RULES[key.split('|')[0]];
+    if (!rule || hits.every((t) => now - t >= rule.windowMs)) rateHits.delete(key);
+  }
+}, 5 * 60_000).unref();
+
+/** Запрос с другого сайта (SameSite=Lax его и так не пропустит; это второй рубеж). */
+function crossSiteOrigin(req: IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  if (origin === 'null') return true;
+  let originHost: string;
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    return true;
+  }
+  const allowed = new Set<string>([String(req.headers.host ?? '')]);
+  const forwardedHost = String(req.headers['x-forwarded-host'] ?? '').split(',')[0].trim();
+  if (TRUST_PROXY && forwardedHost) allowed.add(forwardedHost);
+  if (process.env.LK_PUBLIC_URL) {
+    try {
+      allowed.add(new URL(process.env.LK_PUBLIC_URL).host);
+    } catch {
+      // неверный адрес в настройках не должен ронять сервер
+    }
+  }
+  return !allowed.has(originHost);
 }
 
 async function readBody(req: IncomingMessage): Promise<string> {
@@ -399,6 +519,21 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, name: string
     sendJson(res, 503, { ok: false, code: 'STORAGE', message: 'Хранилище временно недоступно.' });
     return;
   }
+  if (crossSiteOrigin(req)) {
+    sendJson(res, 403, { code: 'FORBIDDEN', message: 'Запрос с другого сайта отклонён.' });
+    return;
+  }
+  const retryAfter = rateLimited(name, clientIp(req));
+  if (retryAfter > 0) {
+    const minutes = Math.max(1, Math.ceil(retryAfter / 60));
+    sendJson(
+      res,
+      429,
+      { code: 'VALIDATION', message: `Слишком много попыток. Повторите примерно через ${minutes} мин.` },
+      { 'Retry-After': String(retryAfter) },
+    );
+    return;
+  }
 
   let args: unknown[] = [];
   try {
@@ -428,6 +563,8 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, name: string
   const session = sessionUser(req);
   const db = getDb();
   db.currentUserId = session?.userId ?? null;
+  activeSessionId = session?.sessionId ?? null;
+  if (session?.sessionId) touchSession(session.sessionId);
   // Отправка = переход из черновика в любой «отправленный» статус. Правка уже отправленной заявки
   // отправкой не считается: иначе каждая правка заново гоняла бы проверку позиций.
   let submitIds: string[] = [];
@@ -477,6 +614,7 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, name: string
   }
   let userAfter = db.currentUserId;
   db.currentUserId = null;
+  activeSessionId = null;
   const afterUser = userAfter ? db.users.find((u) => u.id === userAfter) : undefined;
   if (afterUser && isVezaStaff(afterUser)) {
     userAfter = null;
@@ -491,7 +629,12 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, name: string
     if (session) delete sessions[session.token];
     if (userAfter) {
       const token = randomBytes(32).toString('base64url');
-      sessions[token] = { userId: userAfter, createdAt: new Date().toISOString() };
+      const deviceSession = db.sessions.find((x) => x.userId === userAfter && x.current);
+      sessions[sessionKey(token)] = {
+        userId: userAfter,
+        createdAt: new Date().toISOString(),
+        sessionId: deviceSession?.id,
+      };
       headers['Set-Cookie'] = sessionCookie(token, SESSION_DAYS * 86_400, req);
     } else {
       headers['Set-Cookie'] = sessionCookie('', 0, req);
@@ -534,7 +677,7 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, name: string
       }
     }
   }
-  if (outcome.ok && name === 'sendMessage' && session?.userId) {
+  if (outcome.ok && (name === 'sendMessage' || name === 'postChatMessage') && session?.userId) {
     const threadId = typeof args[0] === 'string' ? args[0] : '';
     const thr = getDb().threads.find((t) => t.id === threadId);
     if (thr?.projectId) {
@@ -697,8 +840,19 @@ async function handleResetConfirm(req: IncomingMessage, res: ServerResponse): Pr
 
 async function handlePublicRepLinks(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
   const parts = pathname.split('/').filter(Boolean); // ['api', 'rep-links', token, action?]
-  const token = decodeURIComponent(parts[2] ?? '');
+  const token = safeDecode(parts[2] ?? '') ?? '';
   const action = parts[3] ?? '';
+  // Страницы по ссылке открыты всем: без ограничения по адресу через них можно рассылать письма и подбирать коды.
+  const repRetry = rateLimited(`rep-links:${action || 'view'}`, clientIp(req));
+  if (repRetry > 0) {
+    sendJson(
+      res,
+      429,
+      { ok: false, code: 'TOO_MANY', message: 'Слишком много попыток. Повторите позже.', retryAfterSec: repRetry },
+      { 'Retry-After': String(repRetry) },
+    );
+    return;
+  }
   const link = repLinkStore.findActiveByToken(token);
   if (!link) {
     sendJson(res, 410, {
@@ -724,7 +878,7 @@ async function handlePublicRepLinks(req: IncomingMessage, res: ServerResponse, p
       return;
     }
     const email = (body.email ?? '').trim().toLowerCase();
-    if (!email || !email.includes('@')) {
+    if (!EMAIL_RE.test(email)) {
       sendJson(res, 400, { ok: false, code: 'VALIDATION', message: 'Укажите корректную почту.' });
       return;
     }
@@ -773,7 +927,8 @@ async function handlePublicRepLinks(req: IncomingMessage, res: ServerResponse, p
     const inn = (body.inn ?? '').trim();
     const city = (body.city ?? '').trim() || link.region;
     const phone = (body.phone ?? '').trim();
-    if (fullName.length < 3 || !email.includes('@') || !orgName || (body.password ?? '').length < 8 || !body.consentAccepted) {
+    const passwordLen = (body.password ?? '').length;
+    if (fullName.length < 3 || !EMAIL_RE.test(email) || !orgName || passwordLen < 8 || passwordLen > MAX_PASSWORD_LENGTH || !body.consentAccepted) {
       sendJson(res, 400, { ok: false, code: 'VALIDATION', message: 'Заполните обязательные поля анкеты.' });
       return;
     }
@@ -788,9 +943,9 @@ async function handlePublicRepLinks(req: IncomingMessage, res: ServerResponse, p
       return;
     }
     const nowIso = new Date().toISOString();
-    const orgId = `org-pending-${Date.now()}`;
+    const orgId = `org-pending-${randomBytes(8).toString('hex')}`;
     db.organizations.push({ id: orgId, name: orgName, city, isVeza: false, ...(inn ? { inn } : {}) } as any);
-    const userId = `u-${Date.now()}`;
+    const userId = `u-${randomBytes(8).toString('hex')}`;
     const initials = fullName
       .split(/\s+/)
       .slice(0, 2)
@@ -843,7 +998,7 @@ async function handlePublicRepLinks(req: IncomingMessage, res: ServerResponse, p
       payload: { userId, fullName, orgName, inn, city, repStaffId: link.staffId },
     });
     const sessionToken = randomBytes(32).toString('base64url');
-    sessions[sessionToken] = { userId, createdAt: nowIso };
+    sessions[sessionKey(sessionToken)] = { userId, createdAt: nowIso };
     scheduleSave();
     sendJson(
       res,
@@ -876,20 +1031,62 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json']);
+const compressed = new Map<string, { mtimeMs: number; body: Buffer }>();
+
+const SECURITY_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Frame-Options': 'DENY',
+};
+
 function serveStatic(req: IncomingMessage, res: ServerResponse, urlPath: string): void {
+  const decoded = safeDecode(urlPath);
+  if (decoded === null || decoded.includes('\0')) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Неверный адрес.');
+    return;
+  }
   if (!fs.existsSync(DIST_DIR)) {
     res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Интерфейс не собран: выполните npm run build.');
     return;
   }
-  const rel = decodeURIComponent(urlPath).replace(/^\/+/, '');
+  const rel = decoded.replace(/^\/+/, '');
   let file = path.resolve(DIST_DIR, rel);
-  if (!file.startsWith(DIST_DIR) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+  const inside = file === DIST_DIR || file.startsWith(DIST_DIR + path.sep);
+  const exists = inside && fs.existsSync(file) && !fs.statSync(file).isDirectory();
+  if (!exists) {
+    // Несуществующий файл ресурса — 404, а не страница кабинета: иначе устаревшая вкладка
+    // получит HTML вместо скрипта и закеширует его.
+    if (!inside || path.extname(rel) !== '') {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end('Не найдено.');
+      return;
+    }
     file = path.join(DIST_DIR, 'index.html');
   }
-  const type = TYPES[path.extname(file)] ?? 'application/octet-stream';
-  const cache = file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache';
-  res.writeHead(200, { 'Content-Type': type, 'Cache-Control': cache });
+  const ext = path.extname(file);
+  const type = TYPES[ext] ?? 'application/octet-stream';
+  const hashedAsset = file.includes(`${path.sep}assets${path.sep}`);
+  const headers: Record<string, string> = {
+    'Content-Type': type,
+    'Cache-Control': hashedAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
+    ...SECURITY_HEADERS,
+  };
+  const acceptsGzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
+  if (acceptsGzip && COMPRESSIBLE.has(ext)) {
+    const mtimeMs = fs.statSync(file).mtimeMs;
+    let entry = compressed.get(file);
+    if (!entry || entry.mtimeMs !== mtimeMs) {
+      entry = { mtimeMs, body: zlib.gzipSync(fs.readFileSync(file), { level: 9 }) };
+      compressed.set(file, entry);
+    }
+    res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding', 'Content-Length': String(entry.body.length) });
+    res.end(entry.body);
+    return;
+  }
+  res.writeHead(200, headers);
   fs.createReadStream(file).pipe(res);
 }
 
@@ -1014,7 +1211,14 @@ function handleInternalRequest(req: IncomingMessage, res: ServerResponse): void 
 const internalServer = INTERNAL_PORT > 0 ? createServer(handleInternalRequest) : null;
 
 const server = createServer((req, res) => {
-  const url = new URL(req.url ?? '/', 'http://localhost');
+  let url: URL;
+  try {
+    url = new URL(req.url ?? '/', 'http://localhost');
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Неверный адрес.');
+    return;
+  }
   // Когда поднят отдельный внутренний порт LKOUT_INTERNAL_PORT, /api/service/* и /api/staff/* на внешнем порту закрыты (404).
   if (!internalServer) {
     if (url.pathname === '/api/service/health' && req.method === 'GET') {
@@ -1067,11 +1271,22 @@ const server = createServer((req, res) => {
     return;
   }
   const fileMatch = url.pathname.match(/^\/api\/files\/([^/]+)\/([^/]+)$/);
-  if (fileMatch) { void handleProjectFileStream(req, res, decodeURIComponent(fileMatch[1]), fileMatch[2], url, storageProxyDeps); return; }
+  if (fileMatch) { void handleProjectFileStream(req, res, safeDecode(fileMatch[1]) ?? '', fileMatch[2], url, storageProxyDeps); return; }
   const match = url.pathname.match(/^\/api\/rpc\/([A-Za-z]+)$/);
   if (match) {
-    if (isProjectFilesRpc(match[1])) { void handleProjectFilesRpc(req, res, match[1], storageProxyDeps); return; }
-    void handleRpc(req, res, match[1]);
+    if (isProjectFilesRpc(match[1])) {
+      if (crossSiteOrigin(req)) {
+        sendJson(res, 403, { code: 'FORBIDDEN', message: 'Запрос с другого сайта отклонён.' });
+        return;
+      }
+      void handleProjectFilesRpc(req, res, match[1], storageProxyDeps);
+      return;
+    }
+    handleRpc(req, res, match[1]).catch((err) => {
+      console.error('Необработанная ошибка запроса:', err);
+      if (!res.headersSent) sendJson(res, 500, { code: 'NETWORK', message: 'Внутренняя ошибка сервера.' });
+      else res.end();
+    });
     return;
   }
   if (url.pathname === '/api/auth/reset-request' && req.method === 'POST') {

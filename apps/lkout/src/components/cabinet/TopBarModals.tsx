@@ -3,7 +3,6 @@ import {
   ArrowRight,
   Calculator,
   CircleDashed,
-  Columns2,
   FilePenLine,
   FolderKanban,
   MessageSquare,
@@ -576,8 +575,8 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                     <button
                       type="button"
                       onMouseEnter={() => setSelectedIndex(idx)}
-                      onClick={() => {
-                        onSelectHit(hit, false);
+                      onClick={(e) => {
+                        onSelectHit(hit, e.shiftKey || e.ctrlKey || e.metaKey);
                         onClose();
                       }}
                       className="flex-1 min-w-0 text-left flex items-center gap-2.5 cursor-pointer"
@@ -594,18 +593,6 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                         </p>
                       </div>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSelectHit(hit, true);
-                        onClose();
-                      }}
-                      title="Открыть во второй панели рядом"
-                      aria-label={`Открыть рядом: ${hit.title}`}
-                      className="p-1 text-[var(--text-3)] hover:text-[var(--accent)] rounded shrink-0 cursor-pointer"
-                    >
-                      <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
                   </li>
                 );
               })}
@@ -614,7 +601,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         </div>
 
         <div className="px-3.5 py-2 bg-[var(--side)] border-t border-[var(--line)] flex items-center justify-between text-[11px] text-[var(--text-3)]">
-          <span>Enter — открыть · Shift+Enter — открыть рядом</span>
+          <span>Enter — открыть · Shift+Enter или Shift+клик — рядом</span>
           <span>Esc — закрыть</span>
         </div>
       </div>
@@ -674,17 +661,6 @@ export const QuickMessagesDrawer: React.FC<QuickMessagesDrawerProps> = ({
           </h2>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenAllMessages(true);
-            }}
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[var(--text-2)] hover:text-[var(--accent)] hover:bg-[var(--hover)] rounded cursor-pointer"
-          >
-            <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>В панель</span>
-          </button>
           <button
             type="button"
             onClick={onClose}
@@ -781,16 +757,6 @@ export const QuickMessagesDrawer: React.FC<QuickMessagesDrawerProps> = ({
                       className="font-medium text-[var(--accent-text)] hover:underline cursor-pointer"
                     >
                       Открыть
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onOpenThread(t.id, true);
-                      }}
-                      className="text-[var(--text-2)] hover:text-[var(--text)] cursor-pointer"
-                    >
-                      Рядом
                     </button>
                   </div>
                 </div>
@@ -904,12 +870,12 @@ export const QuickContextPopover: React.FC<QuickContextPopoverProps> = ({
           type="button"
           onClick={() => {
             onClose();
-            onOpenSection('selection', true);
+            onOpenSection('selection', false);
           }}
           className="w-full px-2.5 py-2 text-left text-xs font-medium text-[var(--text)] hover:bg-[var(--hover)] rounded-lg flex items-center gap-2 cursor-pointer"
         >
           <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
-          <span>Открыть подбор оборудования рядом</span>
+          <span>Открыть подбор оборудования</span>
         </button>
         <button
           type="button"

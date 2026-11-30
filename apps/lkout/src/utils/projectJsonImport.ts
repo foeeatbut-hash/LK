@@ -14,6 +14,7 @@ import {
   PROJECT_COLOR_SWATCHES,
   SP131_CITIES,
 } from '../data/sp131Climate';
+import { shortProjectName } from './timeFormat';
 
 export const PROJECT_EXPORT_SCHEMA_VERSION = 1;
 
@@ -135,7 +136,9 @@ function sanitizeIsoDate(raw: unknown): string {
   if (!Number.isNaN(parsed)) {
     return new Date(parsed).toISOString().slice(0, 10);
   }
-  return '2026-12-28';
+  const fallback = new Date();
+  fallback.setDate(fallback.getDate() + 30);
+  return fallback.toISOString().slice(0, 10);
 }
 
 function sanitizeStage(raw: unknown): HvacProject['stage'] {
@@ -335,7 +338,7 @@ export function parseProjectImportJson(
     ? (projectNode.settings as Partial<ProjectSettings>)
     : undefined;
 
-  const shortName = asCleanString(projectNode.shortName, 40) || name.slice(0, 28);
+  const shortName = asCleanString(projectNode.shortName, 40) || shortProjectName(name);
   const code = asCleanString(projectNode.code, 40);
   const color = sanitizeHexColor(projectNode.color);
   const stage = sanitizeStage(projectNode.stage);

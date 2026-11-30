@@ -63,7 +63,11 @@ export async function ensureLkoutSchema(client: Pool | PoolClient | Client): Pro
 export function createPostgresStorage(options: PostgresStorageOptions): LkoutStorage & {
   getPool(): Pool;
 } {
-  const pool = new Pool({ connectionString: options.connectionString });
+  const pool = new Pool({ connectionString: options.connectionString, connectionTimeoutMillis: 10_000 });
+  // Обрыв простаивающего соединения не должен ронять процесс необработанным событием.
+  pool.on('error', (err) => {
+    console.error('[PostgreSQL] Ошибка соединения из пула:', err.message);
+  });
   let lockClient: Client | null = null;
   let lastRecordHashes = new Map<string, string>();
   let lastKvHashes = new Map<string, string>();

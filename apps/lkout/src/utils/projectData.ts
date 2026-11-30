@@ -60,9 +60,14 @@ export function buildDefaultProjectSettings(input: {
   winterOverrideC?: number;
 }): ProjectSettings {
   const cityRec = findSp131City(input.city) ?? SP131_CITIES[0];
-  const actor = input.actorName || 'Анна Котова';
+  const actor = input.actorName || 'Проектировщик';
   const at = input.atIso || '2026-11-20T09:00:00.000Z';
   const pressureKPa = calculateBarometricPressureKPa(cityRec.altitudeM);
+  // Сроки считаем от срока выдачи; без него — 30 дней от сегодня. Согласование габаритов — за 15 дней до выдачи.
+  const issueMs = Date.parse(input.deadline ?? '');
+  const issueBase = Number.isNaN(issueMs) ? Date.now() + 30 * 86_400_000 : issueMs;
+  const issueDate = new Date(issueBase).toISOString().slice(0, 10);
+  const gaugeDate = new Date(Math.max(Date.now(), issueBase - 15 * 86_400_000)).toISOString().slice(0, 10);
   const manualFields: string[] = [];
 
   let winterC = cityRec.winterC;
@@ -105,13 +110,13 @@ export function buildDefaultProjectSettings(input: {
             : input.stage === 'Тендер'
               ? 'Сдача тендерной спецификации'
               : 'Выдача стадии П',
-        date: input.deadline || '2026-12-20',
+        date: issueDate,
         remindDaysBefore: 5,
       },
       {
         id: 'ms-expertise',
         title: 'Согласование габаритов венткамер',
-        date: '2026-12-05',
+        date: gaugeDate,
         remindDaysBefore: 3,
       },
     ],

@@ -19,6 +19,7 @@ import {
   formatCategoryShort,
 } from '../../utils/hvacCalculations';
 import { formatDateTimeRu, formatRelativeTimeRu } from '../../utils/timeFormat';
+import { scopeRequestsByProject } from '../../utils/requestScope';
 import {
   REQUEST_FIELD_STATE_META,
   computeRequestRevisionDiff,
@@ -1079,7 +1080,9 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
   }
 
   // List View of Requests & Drafts
-  const groupCounts = requests.reduce<Record<string, number>>((acc, r) => {
+  // Счётчики вкладок считаем по тому же набору, что и список: с учётом фильтра по проекту.
+  const projectRequests = scopeRequestsByProject(requests, projectFilterId);
+  const groupCounts = projectRequests.reduce<Record<string, number>>((acc, r) => {
     const g = groupOf(resolveCoreStatus(r as ExtendedSelectionRequest));
     acc[g] = (acc[g] ?? 0) + 1;
     return acc;
@@ -1148,7 +1151,7 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
       {/* Фильтр по этапу */}
       <div role="group" aria-label="Фильтр заявок по этапу" className="flex flex-wrap items-center gap-1 p-1 bg-[var(--side)] border border-[var(--line)] rounded-lg">
         {GROUPS.map((tab) => {
-          const count = tab.id === 'all' ? requests.length : groupCounts[tab.id] ?? 0;
+          const count = tab.id === 'all' ? projectRequests.length : groupCounts[tab.id] ?? 0;
           return (
             <button
               key={tab.id}
