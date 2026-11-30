@@ -414,8 +414,7 @@ export function planRollback(rows: Array<Pick<PlanRow, 'itemId' | 'oldTag' | 'fi
   const cur = new Map(current.map((c) => [c.id, c.tag]));
   const out: RollbackPlan = { restore: [], skipped: [] };
   for (const r of rows) {
-    if (r.finalTag === r.oldTag) continue;
-    if (!['auto', 'resolved'].includes(r.status)) continue;
+    if (!['auto', 'resolved', 'unchanged', 'kept'].includes(r.status)) continue;
     const t = cur.get(r.itemId);
     if (t === undefined) out.skipped.push({ itemId: r.itemId, reason: 'позиция удалена' });
     else if (t !== r.finalTag) out.skipped.push({ itemId: r.itemId, reason: `тег изменён после миграции: ${t}` });

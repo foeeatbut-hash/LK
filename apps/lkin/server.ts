@@ -71,6 +71,10 @@ import { registerE3AttributeUploadRoutes } from './server/routes/e3AttributeUplo
 import { registerE3ExportRoutes } from './server/routes/e3Exports.js';
 import { entryOf } from './src/lib/permissions.js';
 import { registerBuilderRoutes } from './server/routes/builder.js';
+import { registerTaggingRoutes } from './server/routes/tagging.js';
+import { registerTaggingItemRoutes } from './server/routes/taggingItems.js';
+import { registerTaggingMigrationRoutes } from './server/routes/taggingMigrations.js';
+import { seedTaggingDemoOnce } from './server/taggingSeed.js';
 import { registerEquipmentViewRoutes } from './server/routes/equipmentViews.js';
 import { registerImportJobRoutes } from './server/routes/importJobs.js';
 import { startImportJobs } from './server/importJobs.js';
@@ -1065,6 +1069,10 @@ const e3BridgeHub = attachE3BridgeHub(httpServer);
 registerE3BridgeRoutes(app, e3BridgeHub);
 registerCatalogRoutes(app, userCan);
 registerBuilderRoutes(app);
+// Тегирование: правила присвоения тегов (docs/lkin/tagging.md)
+registerTaggingRoutes(app);
+registerTaggingItemRoutes(app);
+registerTaggingMigrationRoutes(app);
 registerEquipmentViewRoutes(app);
 registerImportJobRoutes(app);
 // Фоновый ввоз расчётов: очередь живёт в базе и переживает закрытое окно
@@ -1239,6 +1247,7 @@ async function startServer() {
       .catch((e) => logInit(`[Проводник] очистка корзины не удалась: ${e?.message || e}`));
   };
   tendExplorer();
+  seedTaggingDemoOnce(logInit).catch((e) => logInit(`[Тегирование] демо не заведено: ${e?.message || e}`));
   setInterval(tendExplorer, 6 * 60 * 60 * 1000).unref();
 
   httpServer.listen(PORT, listenHost(), () => {
