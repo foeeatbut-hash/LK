@@ -347,7 +347,9 @@ export interface ServerPage {
   hasMoreAfter: boolean;
 }
 
-export type PageMode = 'latest' | 'around' | 'older' | 'newer' | 'delta';
+/** `merge` — результат своей записи (отправка, правка): сообщения вливаются,
+ *  курсор опроса не двигается, чтобы не пропустить чужие сообщения между. */
+export type PageMode = 'latest' | 'around' | 'older' | 'newer' | 'delta' | 'merge';
 
 export const EMPTY_SYNC: ThreadSyncState = {
   messages: [],
@@ -375,6 +377,8 @@ export function applyPage(state: ThreadSyncState, page: ServerPage, mode: PageMo
         hasMoreAfter: page.hasMoreAfter,
       };
     }
+    case 'merge':
+      return { ...state, messages: mergeMessages(state.messages, page.messages) };
     case 'older':
       return {
         ...state,

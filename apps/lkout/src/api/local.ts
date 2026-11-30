@@ -1560,6 +1560,16 @@ export async function markChatRead(
   });
 }
 
+/** Список тем с последним сообщением и счётчиками: для опроса списка. */
+export async function fetchChatThreads(actor?: UserProfile): Promise<ChatThread[]> {
+  return runMockRequest('список переписки', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const projectIds = new Set(db.projects.filter((p) => can(user, 'project:read', p)).map((p) => p.id));
+    return clone(chat.listThreadsForViewer(db, user, 1).filter((t) => projectIds.has(t.projectId)));
+  });
+}
+
 export async function searchChat(
   query: string,
   threadId?: string,

@@ -330,3 +330,13 @@ test('normalizeMessages: seq и rev по времени, повторный вы
   assert.deepEqual(again.messages, n.messages);
   assert.equal(again.rev, 2);
 });
+
+test('applyPage merge: результат своей отправки не двигает курсор опроса', () => {
+  const base = applyPage(EMPTY_SYNC, { messages: range(5), rev: 5, hasMoreBefore: false, hasMoreAfter: false }, 'latest');
+  // ВЕЗА написал (rev 6), затем я (rev 7): мой ответ пришёл первым
+  const mine = applyPage(base, { messages: [msg(7, { rev: 7, clientId: 'c-mine' })], rev: 7, hasMoreBefore: false, hasMoreAfter: false }, 'merge');
+  assert.equal(mine.rev, 5);
+  const poll = applyPage(mine, { messages: [msg(6, { rev: 6 }), msg(7, { rev: 7, clientId: 'c-mine' })], rev: 7, hasMoreBefore: false, hasMoreAfter: false }, 'delta');
+  assert.deepEqual(poll.messages.map((m) => m.seq), [1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(poll.rev, 7);
+});

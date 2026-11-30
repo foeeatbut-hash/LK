@@ -250,10 +250,15 @@ function pageResult(
 }
 
 /** Тема для списка и первой загрузки: последние сообщения и счётчики смотрящего. */
-export function threadForViewer(db: MockDbState, thread: ChatThread, user: UserProfile): ChatThread {
+export function threadForViewer(
+  db: MockDbState,
+  thread: ChatThread,
+  user: UserProfile,
+  window: number = SUMMARY_WINDOW,
+): ChatThread {
   prepare(thread);
   const visible = visibleMessages(thread, user);
-  const slice = selectPage(visible as Array<ChatMessage & { seq: number; rev: number }>, { limit: SUMMARY_WINDOW });
+  const slice = selectPage(visible as Array<ChatMessage & { seq: number; rev: number }>, { limit: window });
   const byId = new Map(visible.map((m) => [m.id, m]));
   const c = counters(thread, user, visible);
   const { readMarkers: _rm, vezaReadSeq: _vr, ...rest } = thread;
@@ -275,11 +280,15 @@ export function threadForViewer(db: MockDbState, thread: ChatThread, user: UserP
   };
 }
 
-export function listThreadsForViewer(db: MockDbState, user: UserProfile): ChatThread[] {
+export function listThreadsForViewer(
+  db: MockDbState,
+  user: UserProfile,
+  window: number = SUMMARY_WINDOW,
+): ChatThread[] {
   ensureChatTopics(db, user);
   return db.threads
     .filter((t) => canSeeThread(db, user, t))
-    .map((t) => threadForViewer(db, t, user));
+    .map((t) => threadForViewer(db, t, user, window));
 }
 
 // ---------- темы ----------
