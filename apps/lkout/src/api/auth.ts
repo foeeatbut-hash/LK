@@ -10,6 +10,7 @@ import type {
 import { ApiError, runMockRequest } from './client';
 import { eventLog } from './events';
 import { getDb } from './mockDb';
+import { newId } from './ids';
 import { getRuntime, pickActor } from './runtime';
 import { can, isVezaStaff } from './permissions';
 
@@ -38,6 +39,63 @@ function resolveActor(actor?: UserProfile): UserProfile {
     throw new ApiError('FORBIDDEN', 'Текущая сессия недействительна.');
   }
   return found;
+}
+
+
+// ---------- одноразовые коды: срок и число попыток ----------
+
+const CODE_TTL_MS = 10 * 60 * 1000;
+const CODE_MAX_ATTEMPTS = 5;
+
+function storedCode(code: string): string {
+  const h = getRuntime().hashCode;
+  return h ? h(code) : code.trim();
+}
+
+function startCode(key: string): void {
+  const db = getDb();
+  db.codeMeta ??= {};
+  db.codeMeta[key] = { expiresAt: new Date(Date.now() + CODE_TTL_MS).toISOString(), attempts: 0 };
+}
+
+function dropCode(key: string): void {
+  const db = getDb();
+  if (db.codeMeta) delete db.codeMeta[key];
+}
+
+/** Проверяет код: срок 10 минут, не больше 5 неверных попыток на один выданный код. */
+function checkCode(key: string, expected: string | undefined, given: string, wrongMessage: string): void {
+  const db = getDb();
+  const meta = db.codeMeta?.[key];
+  if (!expected || !meta) {
+    throw new ApiError('VALIDATION', wrongMessage);
+  }
+  if (Date.parse(meta.expiresAt) < Date.now()) {
+    throw new ApiError('VALIDATION', 'Срок действия кода истёк. Запросите новый код.');
+  }
+  if (meta.attempts >= CODE_MAX_ATTEMPTS) {
+    throw new ApiError('VALIDATION', 'Слишком много неверных попыток. Запросите новый код.');
+  }
+  if (storedCode(given) !== expected) {
+    meta.attempts += 1;
+    throw new ApiError('VALIDATION', wrongMessage);
+  }
+}
+
+/** Сессия, с которой пришёл запрос. */
+function currentSessionIdFor(user: UserProfile): string | undefined {
+  const fromRuntime = getRuntime().currentSessionId?.();
+  if (fromRuntime) return fromRuntime;
+  return getDb().sessions.find((x) => x.userId === user.id && x.current)?.id;
+}
+
+function assertPasswordPolicy(password: string, label: string): void {
+  if (password.length < 8) {
+    throw new ApiError('VALIDATION', `${label} должен содержать минимум 8 символов.`);
+  }
+  if (password.length > 200) {
+    throw new ApiError('VALIDATION', `${label} не должен быть длиннее 200 символов.`);
+  }
 }
 
 function makeInitials(name: string): string {
@@ -165,7 +223,7 @@ export async function createInvite(
         throw new ApiError('FORBIDDEN', 'Нет прав на создание новой организации.');
       }
       org = {
-        id: `org-${Date.now()}`,
+        id: newId('org'),
         name: input.newOrgName.trim(),
         city: input.newOrgCity?.trim() || 'Москва',
         isVeza: false,
@@ -186,7 +244,7 @@ export async function createInvite(
     const token = `veza-${getRuntime().makeToken()}`;
 
     const record: InviteRecord = {
-      id: `inv-${Date.now()}`,
+      id: newId('inv'),
       token,
       email,
       recipientName: input.recipientName?.trim() || undefined,
@@ -334,7 +392,7 @@ export async function requestNewInviteLink(
     eventLog.record({
       actor: systemActor,
       entityKind: 'auth',
-      entityId: inv?.id ?? `reissue-${Date.now()}`,
+      entityId: inv?.id ?? newId('reissue'),
       action: 'invite.reissue_requested',
       summary: `Запрошена новая личная ссылка для ${email} (менеджер: ${managerName})`,
       after: { token, email, requestedAt: nowIso },
@@ -356,7 +414,8 @@ export async function sendInviteVerificationCode(
       throw new ApiError('VALIDATION', 'Личная ссылка неактивна.');
     }
     const code = getRuntime().makeCode('email');
-    db.emailCodesByToken[inv.token] = code;
+    db.emailCodesByToken[inv.token] = storedCode(code);
+    startCode(`email:${inv.token}`);
     getRuntime().sendMail?.({
       to: inv.email,
       subject: 'Код подтверждения кабинета ВЕЗА',
@@ -372,10 +431,13 @@ export async function verifyInviteEmailCode(
 ): Promise<{ verified: true }> {
   return runMockRequest('проверка кода подтверждения', () => {
     const db = getDb();
-    const expected = db.emailCodesByToken[token.trim()];
-    if (!expected || code.trim() !== expected) {
-      throw new ApiError('VALIDATION', 'Неверный код подтверждения. Проверьте письмо или запросите код повторно.');
-    }
+    const cleanToken = token.trim();
+    checkCode(
+      `email:${cleanToken}`,
+      db.emailCodesByToken[cleanToken],
+      code,
+      'Неверный код подтверждения. Проверьте письмо или запросите код повторно.',
+    );
     return { verified: true };
   });
 }
@@ -400,16 +462,16 @@ export async function completeInviteRegistration(
     if (!inv || computeEffectiveInviteStatus(inv) !== 'active') {
       throw new ApiError('VALIDATION', 'Ссылка истекла или уже использована.');
     }
-    const expectedCode = db.emailCodesByToken[inv.token];
-    if (!expectedCode || input.verificationCode.trim() !== expectedCode) {
-      throw new ApiError('VALIDATION', 'Почта не подтверждена. Введите код из письма.');
-    }
+    checkCode(
+      `email:${inv.token}`,
+      db.emailCodesByToken[inv.token],
+      input.verificationCode,
+      'Почта не подтверждена. Введите код из письма.',
+    );
     if (input.fullName.trim().length < 3) {
       throw new ApiError('VALIDATION', 'Укажите имя и фамилию (минимум 3 символа).');
     }
-    if (input.password.length < 8) {
-      throw new ApiError('VALIDATION', 'Пароль должен содержать минимум 8 символов.');
-    }
+    assertPasswordPolicy(input.password, 'Пароль');
     if (!input.consentAccepted) {
       throw new ApiError('VALIDATION', 'Необходимо согласие на обработку персональных данных.');
     }
@@ -421,7 +483,7 @@ export async function completeInviteRegistration(
     let user = db.users.find((u) => u.email.toLowerCase() === emailLower);
     if (!user) {
       user = {
-        id: `u-${Date.now()}`,
+        id: newId('u'),
         name: input.fullName.trim(),
         initials: makeInitials(input.fullName),
         email: emailLower,
@@ -452,13 +514,14 @@ export async function completeInviteRegistration(
     inv.usedAt = nowIso;
     inv.usedByUserId = user.id;
     delete db.emailCodesByToken[inv.token];
+    dropCode(`email:${inv.token}`);
 
     // Activate session for new user
     for (const s of db.sessions) {
       if (s.userId === user.id) s.current = false;
     }
     db.sessions.unshift({
-      id: `sess-${Date.now()}`,
+      id: newId('sess'),
       userId: user.id,
       deviceLabel: input.deviceLabel || 'Браузер · Текущее устройство',
       location: db.organizations.find((o) => o.id === user.orgId)?.city || 'Россия',
@@ -521,7 +584,7 @@ export async function signInWithPassword(
       if (s.userId === user.id) s.current = false;
     }
     db.sessions.unshift({
-      id: `sess-${Date.now()}`,
+      id: newId('sess'),
       userId: user.id,
       deviceLabel: deviceLabel || 'Браузер · Текущее устройство',
       location: db.organizations.find((o) => o.id === user.orgId)?.city || 'Россия',
@@ -540,7 +603,8 @@ export async function signOut(): Promise<void> {
     const db = getDb();
     if (db.currentUserId) {
       const user = db.users.find((u) => u.id === db.currentUserId);
-      db.sessions = db.sessions.filter((s) => !(s.userId === db.currentUserId && s.current));
+      const thisSession = user ? currentSessionIdFor(user) : undefined;
+      db.sessions = db.sessions.filter((s) => !(s.userId === db.currentUserId && s.id === thisSession));
       if (user) {
         eventLog.record({
           actor: user,
@@ -565,14 +629,16 @@ export async function requestPasswordReset(
     const cleanEmail = email.trim().toLowerCase();
     const user = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
     if (!user) {
-      throw new ApiError('NOT_FOUND', 'Учётная запись с таким адресом почты не найдена.');
+      // Ответ одинаковый для любой почты: по нему нельзя узнать, кто зарегистрирован.
+      return { email: cleanEmail, demoCode: '' };
     }
     const code = getRuntime().makeCode('reset');
-    db.resetCodesByEmail[cleanEmail] = code;
+    db.resetCodesByEmail[cleanEmail] = storedCode(code);
+    startCode(`reset:${cleanEmail}`);
     getRuntime().sendMail?.({
       to: cleanEmail,
       subject: 'Восстановление пароля кабинета ВЕЗА',
-      text: `Код восстановления: ${code}.`,
+      text: `Код восстановления: ${code}. Действует 10 минут.`,
     });
     return { email: cleanEmail, demoCode: code };
   });
@@ -586,14 +652,14 @@ export async function confirmPasswordReset(
   return runMockRequest('сброс пароля', () => {
     const db = getDb();
     const cleanEmail = email.trim().toLowerCase();
-    if (db.resetCodesByEmail[cleanEmail] !== code.trim()) {
-      throw new ApiError('VALIDATION', 'Неверный код восстановления.');
-    }
-    if (newPassword.length < 8) {
-      throw new ApiError('VALIDATION', 'Новый пароль должен содержать минимум 8 символов.');
-    }
+    checkCode(`reset:${cleanEmail}`, db.resetCodesByEmail[cleanEmail], code, 'Неверный код восстановления.');
+    assertPasswordPolicy(newPassword, 'Новый пароль');
     db.passwordsByEmail[cleanEmail] = getRuntime().hashPassword(newPassword);
     delete db.resetCodesByEmail[cleanEmail];
+    dropCode(`reset:${cleanEmail}`);
+    // Старые входы после смены пароля недействительны
+    const resetUser = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
+    if (resetUser) db.sessions = db.sessions.filter((s) => s.userId !== resetUser.id);
     return { ok: true };
   });
 }
@@ -610,10 +676,11 @@ export async function changePassword(
     if (!getRuntime().verifyPassword(db.passwordsByEmail[key], currentPassword)) {
       throw new ApiError('FORBIDDEN', 'Текущий пароль указан неверно.');
     }
-    if (newPassword.length < 8) {
-      throw new ApiError('VALIDATION', 'Новый пароль должен содержать минимум 8 символов.');
-    }
+    assertPasswordPolicy(newPassword, 'Новый пароль');
     db.passwordsByEmail[key] = getRuntime().hashPassword(newPassword);
+    // Смена пароля завершает входы на других устройствах
+    const keepSession = currentSessionIdFor(user);
+    db.sessions = db.sessions.filter((s) => s.userId !== user.id || s.id === keepSession);
 
     eventLog.record({
       actor: user,
@@ -656,7 +723,12 @@ export async function listMySessions(actor?: UserProfile): Promise<UserSession[]
   return runMockRequest('список активных сессий', () => {
     const db = getDb();
     const user = resolveActor(actor);
-    return clone(db.sessions.filter((s) => s.userId === user.id));
+    const thisSession = getRuntime().currentSessionId?.() ?? null;
+    return clone(
+      db.sessions
+        .filter((s) => s.userId === user.id)
+        .map((s) => (thisSession ? { ...s, current: s.id === thisSession } : s)),
+    );
   });
 }
 
@@ -670,7 +742,7 @@ export async function registerOtherDeviceSession(
     const user = resolveActor(actor);
     const nowIso = new Date().toISOString();
     const added: UserSession = {
-      id: `sess-ext-${Date.now()}`,
+      id: newId('sess-ext'),
       userId: user.id,
       deviceLabel: deviceLabel.trim() || 'Ноутбук · Внешнее устройство',
       location: location.trim() || 'Москва',
@@ -698,7 +770,12 @@ export async function revokeOtherSessions(actor?: UserProfile): Promise<UserSess
   return runMockRequest('завершение других сессий', () => {
     const db = getDb();
     const user = resolveActor(actor);
-    db.sessions = db.sessions.filter((s) => s.userId !== user.id || s.current);
-    return clone(db.sessions.filter((s) => s.userId === user.id));
+    const keepSession = currentSessionIdFor(user);
+    db.sessions = db.sessions.filter((s) => s.userId !== user.id || s.id === keepSession);
+    return clone(
+      db.sessions
+        .filter((s) => s.userId === user.id)
+        .map((s) => ({ ...s, current: s.id === keepSession })),
+    );
   });
 }

@@ -16,7 +16,8 @@ import type {
   UserProfile,
   WorkspaceSection,
 } from '../../types/hvac';
-import { formatRelativeTimeRu, formatShortDateRu } from '../../utils/timeFormat';
+import { isDraftRequest, scopeRequestsByProject } from '../../utils/requestScope';
+import { formatRelativeTimeRu, formatShortDateRu, pluralRu } from '../../utils/timeFormat';
 
 interface SummarySectionProps {
   currentUser: UserProfile;
@@ -54,7 +55,10 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
     return list.filter((item) => item.projectId === activeProject.id);
   };
 
-  const scopedRequests = useMemo(() => filterByProject(requests), [requests, scope, activeProject]);
+  const scopedRequests = useMemo(
+    () => scopeRequestsByProject(requests, scope === 'all' ? null : activeProject?.id),
+    [requests, scope, activeProject],
+  );
   const scopedCalcs = useMemo(() => filterByProject(calculations), [calculations, scope, activeProject]);
   const scopedThreads = useMemo(() => filterByProject(threads), [threads, scope, activeProject]);
   const scopedEvents = useMemo(() => {
@@ -82,7 +86,7 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
     for (const req of scopedRequests) {
       const proj = projectById.get(req.projectId);
       const isMyTurn =
-        req.status === 'draft' || req.status === 'preliminary' || req.turn === 'designer';
+        isDraftRequest(req) || req.status === 'preliminary' || req.turn === 'designer';
 
       if (!isMyTurn) continue;
       out.push({
@@ -96,7 +100,7 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
               ? `Черновик · ${req.items.length} поз. · можно отправить с неполными данными`
               : 'Нужен ваш ответ по заявке',
         projectLabel: scope === 'all' ? proj?.shortName || proj?.name : undefined,
-        actionLabel: req.status === 'draft' ? 'Дополнить' : 'Открыть',
+        actionLabel: isDraftRequest(req) ? 'Дополнить' : 'Открыть',
         onAction: () => onOpenRequest(req.id, false),
       });
     }
@@ -124,7 +128,7 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
   }, [scopedRequests, scopedThreads, projectById, scope, onOpenRequest, onOpenThread]);
 
   const draftRequests = useMemo(
-    () => scopedRequests.filter((r) => r.status === 'draft'),
+    () => scopedRequests.filter(isDraftRequest),
     [scopedRequests],
   );
 
@@ -352,7 +356,7 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
                     onClick={() => onOpenSection('projects')}
                     className="font-medium text-[var(--text)] hover:text-[var(--accent-text)] tabular-nums cursor-pointer"
                   >
-                    {projects.length} активных
+                    {projects.length} {pluralRu(projects.length, 'активный', 'активных', 'активных')}
                   </button>
                 </dd>
               </div>
@@ -367,7 +371,7 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
                     onClick={() => onOpenSection('calculations')}
                     className="font-medium text-[var(--text)] hover:text-[var(--accent-text)] tabular-nums cursor-pointer"
                   >
-                    {scopedCalcs.length} сохранённых
+                    {scopedCalcs.length} {pluralRu(scopedCalcs.length, 'сохранённый', 'сохранённых', 'сохранённых')}
                   </button>
                 </dd>
               </div>

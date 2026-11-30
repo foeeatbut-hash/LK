@@ -4,6 +4,8 @@ import type { AuditEvent } from '../../src/types/domain';
 export interface StoredSession {
   userId: string;
   createdAt: string;
+  /** UserSession.id устройства в списке «Устройства и сессии». */
+  sessionId?: string;
 }
 
 export interface PersistedSnapshot {

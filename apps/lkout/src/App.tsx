@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { fetchPortalCounts, signOut } from './api';
-import { AuthFlow, type AuthScreenMode } from './components/auth/AuthFlow';
-import { VezaCabinetApp, type PortalSyncCounts } from './components/cabinet/VezaCabinetApp';
+import type { AuthScreenMode } from './components/auth/AuthFlow';
+import type { PortalSyncCounts } from './components/cabinet/VezaCabinetApp';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { VezaPublicPortal } from './components/VezaPublicPortal';
 import type {
   AppView,
   CabinetNavigationIntent,
@@ -11,6 +10,15 @@ import type {
   UserProfile,
 } from './types/hvac';
 import { applyThemeToDocument, getInitialTheme } from './utils/theme';
+
+// Три крупных экрана грузятся по мере надобности: вход не тянет код кабинета, кабинет — код портала.
+const AuthFlow = lazy(() => import('./components/auth/AuthFlow').then((m) => ({ default: m.AuthFlow })));
+const VezaCabinetApp = lazy(() =>
+  import('./components/cabinet/VezaCabinetApp').then((m) => ({ default: m.VezaCabinetApp })),
+);
+const VezaPublicPortal = lazy(() =>
+  import('./components/VezaPublicPortal').then((m) => ({ default: m.VezaPublicPortal })),
+);
 
 function parseInitialRoute(): {
   view: AppView;
@@ -164,6 +172,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
+      <Suspense fallback={<div className="min-h-screen bg-[var(--desk)]" aria-busy="true" />}>
       {appView === 'portal' && (
         <VezaPublicPortal
           draftCount={counts.drafts}
@@ -201,6 +210,7 @@ export default function App() {
           onSyncCounts={handleSyncCounts}
         />
       )}
+      </Suspense>
     </ErrorBoundary>
   );
 }

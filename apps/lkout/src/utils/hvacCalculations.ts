@@ -60,21 +60,80 @@ export function airDensityKgM3(tempC: number, baroKPa = 101.325): number {
 }
 
 /**
- * Water density (kg/m³) and specific heat (kJ/(kg·K)) by average temperature.
+ * Динамическая вязкость воздуха (Па·с), формула Сазерленда:
+ * μ = 1,716·10⁻⁵ · (T/273,15)^1,5 · (273,15 + 110,4)/(T + 110,4).
+ * Справка: μ(20 °C) = 1,81·10⁻⁵ Па·с (ГСССД 76-84 даёт 1,82·10⁻⁵).
+ */
+export function airDynamicViscosityPaS(tempC: number): number {
+  const kelvin = Math.max(180, tempC + 273.15);
+  return 1.716e-5 * Math.pow(kelvin / 273.15, 1.5) * ((273.15 + 110.4) / (kelvin + 110.4));
+}
+
+/** Кинематическая вязкость воздуха ν = μ/ρ, м²/с. При 20 °C и 101,325 кПа ≈ 15,06·10⁻⁶. */
+export function airKinematicViscosityM2s(tempC: number, baroKPa = 101.325): number {
+  return airDynamicViscosityPaS(tempC) / airDensityKgM3(tempC, baroKPa);
+}
+
+/**
+ * Плотность воды ρ(t), кг/м³ — формула Келла (1975), точность лучше 0,01 % в 0…150 °C.
+ * Эталон (IAPWS): 20 °C → 998,21; 60 °C → 983,20; 90 °C → 965,31; 100 °C → 958,35.
+ */
+function waterDensityKgM3(t: number): number {
+  const num =
+    999.83952 +
+    16.945176 * t -
+    7.9870401e-3 * t ** 2 -
+    46.170461e-6 * t ** 3 +
+    105.56302e-9 * t ** 4 -
+    280.54253e-12 * t ** 5;
+  return num / (1 + 16.87985e-3 * t);
+}
+
+/** Удельная теплоёмкость воды при 1 атм, кДж/(кг·К): справочная таблица, линейная интерполяция. */
+const WATER_CP_TABLE: Array<[number, number]> = [
+  [0, 4.2176],
+  [10, 4.1921],
+  [20, 4.1818],
+  [30, 4.1784],
+  [40, 4.1785],
+  [50, 4.1806],
+  [60, 4.1843],
+  [70, 4.1895],
+  [80, 4.1964],
+  [90, 4.2050],
+  [100, 4.2160],
+  [110, 4.2300],
+  [120, 4.2450],
+  [130, 4.2620],
+];
+
+function waterCpKjKgK(t: number): number {
+  const first = WATER_CP_TABLE[0];
+  const last = WATER_CP_TABLE[WATER_CP_TABLE.length - 1];
+  if (t <= first[0]) return first[1];
+  if (t >= last[0]) return last[1];
+  for (let i = 1; i < WATER_CP_TABLE.length; i++) {
+    const [t1, c1] = WATER_CP_TABLE[i];
+    if (t <= t1) {
+      const [t0, c0] = WATER_CP_TABLE[i - 1];
+      return c0 + ((c1 - c0) * (t - t0)) / (t1 - t0);
+    }
+  }
+  return last[1];
+}
+
+/**
+ * Water density (kg/m³) and specific heat (kJ/(kg·K)) by average temperature
+ * (liquid water, 0…130 °C; outside the range the boundary value is used).
  */
 export function waterProperties(avgTempC: number): {
   densityKgM3: number;
   cpKjKgK: number;
 } {
-  const t = Math.max(0, Math.min(130, avgTempC));
-  // Accurate engineering polynomial for liquid water 0..120 °C
-  const densityKgM3 =
-    999.84 + 0.0679 * t - 0.00909 * t * t + 0.000046 * t * t * t;
-  const cpKjKgK =
-    4.217 - 0.0024 * t + 0.000043 * t * t - 0.0000002 * t * t * t;
+  const t = Number.isFinite(avgTempC) ? Math.max(0, Math.min(130, avgTempC)) : 20;
   return {
-    densityKgM3: Number(densityKgM3.toFixed(1)),
-    cpKjKgK: Number(cpKjKgK.toFixed(3)),
+    densityKgM3: Number(waterDensityKgM3(t).toFixed(1)),
+    cpKjKgK: Number(waterCpKjKgK(t).toFixed(3)),
   };
 }
 
@@ -323,12 +382,11 @@ export function calculateDuctSizing(input: DuctSizingInput): DuctSizingResult {
   const actualVelocityMs =
     crossSectionM2 > 0 ? airflow / (3600 * crossSectionM2) : 0;
 
-  // Standard air at 20 °C: ρ = 1.2 kg/m³, ν = 15.06e-6 m²/s
-  const rho =
-    typeof input.airTempC === 'number'
-      ? airDensityKgM3(input.airTempC)
-      : 1.2;
-  const nu = 15.06e-6;
+  // Без температуры — стандартный воздух 20 °C: ρ = 1,2 кг/м³, ν = 15,06·10⁻⁶ м²/с.
+  // С температурой — ρ по газовому закону и ν = μ(T)/ρ (Сазерленд).
+  const hasTemp = typeof input.airTempC === 'number' && Number.isFinite(input.airTempC);
+  const rho = hasTemp ? airDensityKgM3(input.airTempC!) : 1.2;
+  const nu = hasTemp ? airKinematicViscosityM2s(input.airTempC!) : 15.06e-6;
   const reynolds =
     actualVelocityMs > 0 ? (actualVelocityMs * equivalentDiameterM) / nu : 0;
   const lambda =
@@ -527,6 +585,13 @@ export interface AirHeaterInput {
   baroKPa?: number;
   /** Optional enthalpy difference Δi (kJ/kg) from i-d diagram (accounts for dehumidification). */
   enthalpyDeltaKjKg?: number;
+  /**
+   * При какой температуре задан объёмный расход L (определяет плотность, а значит массовый расход):
+   * - `standard` — воздух 20 °C (L как в расчёте воздухообмена и i-d: ρ ≈ 1,2 кг/м³);
+   * - `inlet` — при температуре на входе в аппарат;
+   * - `mean` — при средней температуре входа и выхода (прежнее поведение, по умолчанию).
+   */
+  densityBasis?: 'standard' | 'inlet' | 'mean';
 }
 
 export interface AirHeaterResult {
@@ -587,7 +652,10 @@ export function calculateAirHeater(input: AirHeaterInput): AirHeaterResult {
   }
 
   const avgAirTempC = (input.outdoorTempC + input.supplyTempC) / 2;
-  const rhoAir = airDensityKgM3(avgAirTempC, baroKPa);
+  const basis = input.densityBasis ?? 'mean';
+  const densityTempC =
+    basis === 'standard' ? 20 : basis === 'inlet' ? input.outdoorTempC : avgAirTempC;
+  const rhoAir = airDensityKgM3(densityTempC, baroKPa);
   const cpAir = 1.005; // kJ/(kg·K)
   const massFlowKgPerS = (airflow * rhoAir) / 3600;
 
@@ -863,6 +931,10 @@ export interface MollierIdResult {
   summerDewPointC: number;
   recuperatorFrostRisk: boolean;
   exhaustAfterRecT?: number;
+  /** Наибольший КПД рекуператора, %, при котором вытяжной воздух не выходит ниже 0 °C. */
+  recuperatorMaxEffNoFrostPct?: number;
+  /** Что не сходится в исходных данных (охладитель теплее входа, приток зимой холоднее наружного). */
+  issues: string[];
 }
 
 function makePoint(
@@ -918,6 +990,8 @@ export function calculateMollierId(input: MollierIdInput): MollierIdResult {
   let recuperationPowerKw = 0;
   let recuperatorFrostRisk = false;
   let exhaustAfterRecT: number | undefined;
+  let recuperatorMaxEffNoFrostPct: number | undefined;
+  const issues: string[] = [];
 
   if (recEff > 0.01) {
     const dUd = PSY.d(exhaustT, exhaustPhi, baroPa);
@@ -944,14 +1018,26 @@ export function calculateMollierId(input: MollierIdInput): MollierIdResult {
 
     // Exhaust side exit temperature check for frosting risk
     exhaustAfterRecT = Number((exhaustT - recEff * (exhaustT - input.winterOutdoorT)).toFixed(1));
-    if (exhaustAfterRecT < 0 && exhaustPhi >= 35) {
+    // Обмерзание: вытяжной воздух выходит ниже 0 °C и при этом ниже своей точки росы,
+    // то есть влага конденсируется на пластинах и замерзает.
+    if (exhaustAfterRecT < 0 && exhaustAfterRecT < ptUd.tdpC) {
       recuperatorFrostRisk = true;
+    }
+    if (input.winterOutdoorT < 0 && exhaustT > 0) {
+      // t_выход = t_уд − η·(t_уд − t_н) ≥ 0  ⇒  η ≤ t_уд / (t_уд − t_н)
+      recuperatorMaxEffNoFrostPct = Math.floor((exhaustT / (exhaustT - input.winterOutdoorT)) * 100);
     }
   }
 
   // Winter supply point Пз (constant d from Нз)
   const ptPz = makePoint('Пз', 'Приток (зима)', 'winter', input.winterSupplyT, ptNz.dGKg, baroPa);
   points.push(ptPz);
+
+  if (input.winterSupplyT < input.winterOutdoorT) {
+    issues.push(
+      `Зимой приток (${input.winterSupplyT} °C) холоднее наружного воздуха (${input.winterOutdoorT} °C): нагрев не нужен, мощность принята 0.`,
+    );
+  }
 
   const qHeatWithoutRec = Number(
     Math.max(0, (massFlowKgH * (ptPz.iKjKg - ptNz.iKjKg)) / 3600).toFixed(2),
@@ -982,6 +1068,12 @@ export function calculateMollierId(input: MollierIdInput): MollierIdResult {
   const dO = hasDehumidification ? Math.min(ptNl.dGKg, dCoolSat) : ptNl.dGKg;
   const ptO = makePoint('О', 'После охладителя', 'summer', input.coolerOutT, dO, baroPa);
   points.push(ptO);
+
+  if (input.coolerOutT >= input.summerOutdoorT) {
+    issues.push(
+      `Летом после охладителя (${input.coolerOutT} °C) не холоднее наружного воздуха (${input.summerOutdoorT} °C): охлаждение не требуется, мощность принята 0.`,
+    );
+  }
 
   const qCoolRaw = (massFlowKgH * (ptO.iKjKg - ptNl.iKjKg)) / 3600;
   const coolingPowerKw = Number(Math.abs(Math.min(0, qCoolRaw)).toFixed(2));
@@ -1035,6 +1127,8 @@ export function calculateMollierId(input: MollierIdInput): MollierIdResult {
     summerDewPointC: ptNl.tdpC,
     recuperatorFrostRisk,
     exhaustAfterRecT,
+    recuperatorMaxEffNoFrostPct,
+    issues,
   };
 }
 

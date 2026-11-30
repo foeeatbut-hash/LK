@@ -41,6 +41,36 @@ test('parseFieldInputWithUnits handles Russian decimals, thousands, unit convers
   assert.equal(parseFieldInputWithUnits('abc', 'airflow'), null);
 });
 
+test('parseFieldInputWithUnits: mixed separators and mm Hg', () => {
+  assert.equal(parseFieldInputWithUnits('1.234,5', 'airflow'), 1234.5);
+  assert.equal(parseFieldInputWithUnits('1,234.5', 'airflow'), 1234.5);
+  assert.equal(parseFieldInputWithUnits('1.234.567', 'airflow'), 1234567);
+  assert.equal(parseFieldInputWithUnits('4,5', 'airflow'), 4.5);
+  // 750 мм рт. ст. = 99,99 кПа
+  const baro = parseFieldInputWithUnits('750 мм рт. ст.', 'baro');
+  assert.ok(baro !== null && Math.abs(baro - 99.992) < 0.01);
+});
+
+test('heatCool program: new calculations use 20 °C air basis, saved ones keep the legacy mean density', async () => {
+  const heat = getCalcProgramById('heatCool');
+  assert.ok(heat.fields.some((f) => f.key === 'airflowBasis' && f.defaultValue === 'standard'));
+  const base = {
+    mode: 'heating',
+    airflowM3h: 4500,
+    outdoorTempC: -19,
+    supplyTempC: 18,
+    coolantPreset: 'water_95_70',
+    waterSupplyC: 95,
+    waterReturnC: 70,
+  };
+  const ctx = { project: undefined, systemTag: 'П1', rooms: [], systems: [], calculations: [], catalog: [] } as unknown as CalcContext;
+  const fresh = heat.compute({ ...base, airflowBasis: 'standard' }, [], ctx);
+  const legacy = heat.compute(base, [], ctx);
+  const kw = (r: typeof fresh) => r.outputs.find((o) => o.key === 'thermalPowerKw')!.value as number;
+  assert.ok(Math.abs(kw(fresh) - 55.97) < 0.1);
+  assert.ok(kw(legacy) > 59 && kw(legacy) < 61); // ρ при −0,5 °C
+});
+
 test('deriveCalcMode and deriveCalcState follow TZ-2 §2.2 and §2.4 rules', () => {
   const manualFields: CalcField[] = [
     { key: 'airflowM3h', value: 4500, unit: 'м³/ч', source: { ...MANUAL_SOURCE } },

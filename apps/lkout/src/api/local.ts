@@ -52,10 +52,12 @@ import { ApiError, runMockRequest } from './client';
 import * as chat from './chat';
 import type { ChatFileInput, ChatPageResult, ChatSearchHit } from './chat';
 import { eventLog } from './events';
+import { newId } from './ids';
 import { getDb, resetMockDb } from './mockDb';
 import { applyTransition, canApproveVersion, type ResultVersion } from '@veza/core';
 import { can, isVezaStaff } from './permissions';
-import { pickActor } from './runtime';
+import { getRuntime, pickActor } from './runtime';
+import { shortProjectName } from '../utils/timeFormat';
 
 export {
   ApiError,
@@ -349,7 +351,10 @@ export async function fetchCabinetBootstrap(actor?: UserProfile): Promise<Cabine
           .filter((inv) => (isVezaStaff(user) ? true : inv.orgId === user.orgId))
       : [];
 
-    const sessions = db.sessions.filter((s) => s.userId === user.id);
+    const thisSession = getRuntime().currentSessionId?.() ?? null;
+    const sessions = db.sessions
+      .filter((s) => s.userId === user.id)
+      .map((s) => (thisSession ? { ...s, current: s.id === thisSession } : s));
 
     // Проектировщик видит коллег своей организации и сотрудников ВЕЗА,
     // но не пользователей других организаций.
@@ -390,7 +395,7 @@ export async function switchCurrentUser(userId: string): Promise<CabinetBootstra
     if (!db.sessions.some((s) => s.userId === found.id && s.current)) {
       const nowIso = new Date().toISOString();
       db.sessions.unshift({
-        id: `sess-${Date.now()}`,
+        id: newId('sess'),
         userId: found.id,
         deviceLabel: 'Браузер · Текущая сессия',
         location: db.organizations.find((o) => o.id === found.orgId)?.city || 'Россия',
@@ -455,8 +460,8 @@ export async function createProjectWithData(
     }
 
     const pInput = input.project;
-    const id = `proj-${Date.now()}`;
-    const shortName = pInput.shortName?.trim() || pInput.name.trim().slice(0, 28);
+    const id = newId('proj');
+    const shortName = pInput.shortName?.trim() || shortProjectName(pInput.name.trim());
     const code = pInput.code?.trim() || `2026-ОВ-${String(db.projects.length + 120)}`;
     const color = pInput.color || '#2B7A34';
     const settings =
@@ -475,13 +480,13 @@ export async function createProjectWithData(
 
     const createdSystems: HvacSystem[] = (input.systems ?? []).map((s, idx) => ({
       ...s,
-      id: `sys-${Date.now()}-${idx}`,
+      id: newId('sys'),
       projectId: id,
     }));
 
     const createdRooms: Room[] = (input.rooms ?? []).map((r, idx) => ({
       ...r,
-      id: `room-${Date.now()}-${idx}`,
+      id: newId('room'),
       projectId: id,
     }));
 
@@ -956,7 +961,7 @@ export async function saveCalculation(
 
     const created: SavedCalculation = {
       ...input,
-      id: `calc-${Date.now()}`,
+      id: newId('calc'),
       createdAt: nowIso,
       updatedAt: nowIso,
       createdBy: user.name,
@@ -1070,7 +1075,7 @@ export async function applyCalculationToSystem(
 
     if (!sys) {
       sys = {
-        id: `sys-${Date.now()}`,
+        id: newId('sys'),
         projectId: params.projectId,
         tag,
         kind: tag.toLowerCase().startsWith('в') ? 'exhaust' : 'supply',

@@ -41,6 +41,8 @@ export interface MockDbState {
   emailCodesByToken: Record<string, string>;
   /** Pending password reset codes: email (lowercased) -> code */
   resetCodesByEmail: Record<string, string>;
+  /** Срок и число попыток для кодов: `email:<token>` и `reset:<email>`. */
+  codeMeta?: Record<string, { expiresAt: string; attempts: number }>;
   invites: InviteRecord[];
   sessions: UserSession[];
   /** Currently authenticated user ID, or null when signed out. */

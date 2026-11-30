@@ -13,6 +13,7 @@ import {
   parseFieldInputWithUnits,
   type CalcTableSpec,
 } from '../../../utils/calcCore';
+import { ModalRoot } from '../../ModalRoot';
 
 interface CalcTableEditorProps {
   spec: CalcTableSpec;
@@ -212,7 +213,7 @@ export const CalcTableEditor: React.FC<CalcTableEditorProps> = ({
 
       {/* Excel Block Paste Modal */}
       {pasteOpen && (
-        <div
+        <ModalRoot onClose={() => setPasteOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="Вставка таблицы из Excel"
@@ -305,7 +306,7 @@ export const CalcTableEditor: React.FC<CalcTableEditorProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalRoot>
       )}
     </div>
   );

@@ -37,8 +37,16 @@ function wrapText(text: string, font: PDFFont, size: number, maxW: number): stri
   let cur = '';
   for (const w of words) {
     const next = cur ? `${cur} ${w}` : w;
-    if (font.widthOfTextAtSize(next, size) <= maxW) cur = next;
-    else { if (cur) lines.push(cur); cur = w; }
+    if (font.widthOfTextAtSize(next, size) <= maxW) { cur = next; continue; }
+    if (cur) lines.push(cur);
+    cur = '';
+    // Слово шире колонки (длинная марка без пробелов) режем по символам, иначе оно вылезет в соседнюю ячейку.
+    let piece = '';
+    for (const ch of w) {
+      if (piece && font.widthOfTextAtSize(piece + ch, size) > maxW) { lines.push(piece); piece = ch; }
+      else piece += ch;
+    }
+    cur = piece;
   }
   if (cur) lines.push(cur);
   return lines.length > 0 ? lines : ['—'];
@@ -71,6 +79,14 @@ function drawRow(page: PDFPage, font: PDFFont, cols: ColDef[], cells: string[], 
   return yBottom;
 }
 
+/** Обрезает строку многоточием, чтобы она не вышла за ширину листа. */
+function fitLine(text: string, font: PDFFont, size: number, maxW: number): string {
+  if (font.widthOfTextAtSize(text, size) <= maxW) return text;
+  let out = text;
+  while (out.length > 1 && font.widthOfTextAtSize(`${out}…`, size) > maxW) out = out.slice(0, -1);
+  return `${out}…`;
+}
+
 export async function buildPdfBuffer(form: PreparedDocumentForm, options?: { fontPath?: string }): Promise<Buffer> {
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
@@ -88,7 +104,7 @@ export async function buildPdfBuffer(form: PreparedDocumentForm, options?: { fon
     const page = doc.addPage([PAGE_W, PAGE_H]);
     pages.push(page);
     let y = PAGE_H - MARGIN;
-    page.drawText(`${form.title} — ${form.stamp.projectCode} ${form.stamp.projectName}`, { x: MARGIN, y: y - 10, size: 10, font, color: rgb(0.05, 0.05, 0.05) });
+    page.drawText(fitLine(`${form.title} — ${form.stamp.projectCode} ${form.stamp.projectName}`, font, 10, PAGE_W - MARGIN * 2), { x: MARGIN, y: y - 10, size: 10, font, color: rgb(0.05, 0.05, 0.05) });
     y -= 22;
     if (form.stamp.hasPreliminary) {
       page.drawText(`${form.stamp.preliminaryNotice} · ${form.stamp.revisionLabel}`, { x: MARGIN, y: y - 8, size: 8.5, font, color: rgb(0.6, 0.2, 0.07) });
@@ -109,8 +125,8 @@ export async function buildPdfBuffer(form: PreparedDocumentForm, options?: { fon
   const totalPages = pages.length;
   pages.forEach((p, idx) => {
     p.drawRectangle({ x: MARGIN, y: MARGIN, width: PAGE_W - MARGIN * 2, height: STAMP_H, borderColor: rgb(0.2, 0.2, 0.2), borderWidth: 0.8 });
-    p.drawText(`${form.stamp.docCode} · ${form.stamp.projectName} · ${form.stamp.stage} · ${form.stamp.revisionLabel} · Дата: ${form.stamp.dateRu}`, { x: MARGIN + 6, y: MARGIN + 20, size: 7.5, font });
-    p.drawText(`ГИП: ${form.stamp.gip} · Лист ${idx + 1} из ${totalPages}${form.stamp.preliminaryNotice ? ` · ${form.stamp.preliminaryNotice}` : ''}`, { x: MARGIN + 6, y: MARGIN + 7, size: 7.5, font });
+    p.drawText(fitLine(`${form.stamp.docCode} · ${form.stamp.projectName} · ${form.stamp.stage} · ${form.stamp.revisionLabel} · Дата: ${form.stamp.dateRu}`, font, 7.5, PAGE_W - MARGIN * 2 - 12), { x: MARGIN + 6, y: MARGIN + 20, size: 7.5, font });
+    p.drawText(fitLine(`ГИП: ${form.stamp.gip} · Лист ${idx + 1} из ${totalPages}${form.stamp.preliminaryNotice ? ` · ${form.stamp.preliminaryNotice}` : ''}`, font, 7.5, PAGE_W - MARGIN * 2 - 12), { x: MARGIN + 6, y: MARGIN + 7, size: 7.5, font });
   });
   return Buffer.from(await doc.save());
 }
