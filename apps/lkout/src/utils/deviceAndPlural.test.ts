@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { describeDevice } from './device';
-import { pluralRu } from './timeFormat';
+import { pluralRu, shortProjectName } from './timeFormat';
 import { buildDefaultProjectSettings } from './projectData';
 
 test('pluralRu склоняет по числу', () => {
@@ -29,4 +29,11 @@ test('вехи нового проекта считаются от срока в
   const s = buildDefaultProjectSettings({ city: 'Москва', deadline: '2099-06-30' });
   assert.equal(s.milestones[0].date, '2099-06-30');
   assert.equal(s.milestones[1].date, '2099-06-15');
+});
+
+test('shortProjectName режет по границе слова', () => {
+  assert.equal(shortProjectName('Бизнес-центр «Север», корп. 2'), 'Бизнес-центр «Север», корп.');
+  assert.equal(shortProjectName('ЖК Северный'), 'ЖК Северный');
+  assert.equal(shortProjectName('Складской комплекс «Восток» очень длинное название', 28), 'Складской комплекс «Восток»');
+  assert.equal(shortProjectName('Абракадабраабракадабраабракадабра', 10), 'Абракадабр');
 });

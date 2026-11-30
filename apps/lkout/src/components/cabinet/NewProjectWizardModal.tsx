@@ -44,6 +44,7 @@ import {
   SAMPLE_PROJECT_EXPORT_JSON,
 } from '../../utils/projectJsonImport';
 import { ModalRoot } from '../ModalRoot';
+import { shortProjectName } from '../../utils/timeFormat';
 
 export interface NewProjectWizardResult {
   project: Omit<HvacProject, 'id'>;
@@ -326,7 +327,7 @@ export const NewProjectWizardModal: React.FC<NewProjectWizardModalProps> = ({
     setSubmitting(true);
     try {
       const trimmedName = name.trim();
-      const trimmedShort = shortName.trim() || trimmedName.slice(0, 28);
+      const trimmedShort = shortName.trim() || shortProjectName(trimmedName);
       const trimmedCode = code.trim() || undefined;
       const baseSettings = buildDefaultProjectSettings({
         city: city.trim(),

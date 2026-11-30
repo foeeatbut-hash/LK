@@ -102,7 +102,6 @@
   }
 
   html {
-    scrollbar-gutter: stable;
     -webkit-text-size-adjust: 100%;
   }
 
@@ -381,4 +380,15 @@ input[inputmode="decimal"] {
     animation: none !important;
   }
   .ws-split .ws-pane-primary, .ws-divider { transition: none !important; }
+}
+
+/* Числовые поля в таблицах: стрелки браузера съедают ширину; значение меняется набором или стрелками клавиатуры. */
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }

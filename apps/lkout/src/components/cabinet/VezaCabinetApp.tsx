@@ -2136,7 +2136,7 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
                       {data.currentUser.name}
                     </p>
                     <p className="text-xs text-[var(--text-2)] mt-0.5">
-                      {data.currentUser.roleLabel} · {data.currentUser.orgName}
+                      {data.currentUser.roleLabel.includes(data.currentUser.orgName) ? data.currentUser.roleLabel : `${data.currentUser.roleLabel} · ${data.currentUser.orgName}`}
                     </p>
                     <p className="text-[11px] font-mono-tech text-[var(--text-3)] mt-0.5">
                       {data.currentUser.email}

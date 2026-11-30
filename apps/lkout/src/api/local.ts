@@ -55,6 +55,7 @@ import { getDb, resetMockDb } from './mockDb';
 import { applyTransition, canApproveVersion, type ResultVersion } from '@veza/core';
 import { can, isVezaStaff } from './permissions';
 import { getRuntime, pickActor } from './runtime';
+import { shortProjectName } from '../utils/timeFormat';
 
 export {
   ApiError,
@@ -460,7 +461,7 @@ export async function createProjectWithData(
 
     const pInput = input.project;
     const id = newId('proj');
-    const shortName = pInput.shortName?.trim() || pInput.name.trim().slice(0, 28);
+    const shortName = pInput.shortName?.trim() || shortProjectName(pInput.name.trim());
     const code = pInput.code?.trim() || `2026-ОВ-${String(db.projects.length + 120)}`;
     const color = pInput.color || '#2B7A34';
     const settings =

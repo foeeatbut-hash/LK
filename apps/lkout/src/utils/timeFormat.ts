@@ -79,6 +79,16 @@ export function pluralRu(n: number, one: string, few: string, many: string): str
   return many;
 }
 
+/** Короткое название для вкладки: до `max` знаков, обрезка по границе слова, без висячих запятых и тире. */
+export function shortProjectName(name: string, max = 28): string {
+  const clean = name.trim().replace(/\s+/g, ' ');
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max + 1);
+  const space = cut.lastIndexOf(' ');
+  const base = space >= Math.floor(max / 2) ? cut.slice(0, space) : clean.slice(0, max);
+  return base.replace(/[\s,;:·—–-]+$/, '');
+}
+
 export function formatDateTimeRu(iso: string): string {
   if (!iso) return '';
   const date = new Date(iso);
