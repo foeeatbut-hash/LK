@@ -19,13 +19,14 @@ import {
   HomeAppIcon, ProjectsAppIcon, RegistryAppIcon, EquipmentAppIcon, DirectoryAppIcon,
   ManagementAppIcon, DocflowAppIcon, BuilderAppIcon, CatalogAppIcon, E3FluxAppIcon, ArchivesAppIcon,
   ExplorerAppIcon, GuideAppIcon, TranslateAppIcon, CalendarAppIcon,
-  ChatAppIcon, MailAppIcon, FeedbackAppIcon, SettingsAppIcon, LogsAppIcon, UsersAppIcon,
+  ChatAppIcon, MailAppIcon, FeedbackAppIcon, SettingsAppIcon, LogsAppIcon, UsersAppIcon, TaggingAppIcon,
 } from '../components/icons/AppIcons';
 
 const ModuleHost = lazy(() => import('../screens/ModuleHost'));
 const Dashboard = lazy(() => import('../screens/Dashboard'));
 const Explorer = lazy(() => import('../screens/Explorer'));
 const Registry = lazy(() => import('../screens/Registry'));
+const TaggingScreen = lazy(() => import('../screens/TaggingScreen'));
 const DictionaryEditor = lazy(() => import('../screens/DictionaryEditor'));
 const Equipment = lazy(() => import('../screens/Equipment'));
 const WindowsFileHost = lazy(() => import('../screens/WindowsFileHost'));
@@ -153,6 +154,8 @@ export const SECTIONS: SectionDef[] = [
   { path: '/selection', title: 'Подбор', icon: CatalogAppIcon, scope: 'global', scroll: 'fixed', pad: false, feature: 'selection.use', Component: SelectionScreen },
   { path: '/projects', title: 'Проекты', icon: ProjectsAppIcon, scope: 'global', scroll: 'fixed', pad: false, Component: ProjectsManagement },
   { path: '/registry', title: 'Теги', icon: RegistryAppIcon, scope: 'project', scroll: 'fixed', pad: false, pinned: true, Component: Registry },
+  // Тегирование — правила присвоения тегов: схемы, справочники, версии и миграции. Теги по ним будут создаваться в «Тегах»
+  { path: '/tagging', title: 'Тегирование', icon: TaggingAppIcon, scope: 'project', scroll: 'fixed', pad: false, feature: 'tagging.view', Component: TaggingScreen },
   { path: '/equipment', title: 'Оборудование', icon: EquipmentAppIcon, scope: 'project', scroll: 'fixed', pad: false, pinned: true, Component: Equipment },
   { path: '/windows-file', title: 'Файл Windows', icon: DocAppIcon, scope: 'global', scroll: 'fixed', pad: false, multi: true, fileOnly: true, Component: WindowsFileHost },
   { path: '/directory', title: 'Справочник', icon: DirectoryAppIcon, scope: 'project', scroll: 'fixed', pad: false, Component: DictionaryEditor },

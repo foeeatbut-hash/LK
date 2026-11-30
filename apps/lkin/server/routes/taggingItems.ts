@@ -304,7 +304,8 @@ export function registerTaggingItemRoutes(app: Express): void {
     let created = 0, skipped = 0;
     const data: any[] = [];
     for (const r of (req.body?.rows || []) as any[]) {
-      if (r.action !== 'create') { skipped++; continue; }
+      const asEx = asException && !r.parsed && r.tag && !r.dupInFile && r.action === 'error';
+      if (r.action !== 'create' && !asEx) { skipped++; continue; }
       let tag = String(r.tag || '');
       let override: TagOverride | null = null;
       if (!r.parsed) {
