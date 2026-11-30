@@ -18,6 +18,7 @@ RUN npm prune --omit=dev
 # ---- рабочий образ ----
 FROM ${NODE_IMAGE}
 ENV NODE_ENV=production \
+    LKIN_TEST_PROFILES=0 \
     PORT=3100 \
     LKIN_DATA_DIR=/data
 WORKDIR /repo/apps/lkin
