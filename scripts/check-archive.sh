@@ -23,12 +23,12 @@ PIDS=()
 log() { printf '\n== %s\n' "$*"; }
 fail() { printf '\nОШИБКА: %s\n' "$*" >&2; exit 1; }
 cleanup() {
+  # каждый сервер запущен в своей группе процессов (setsid): гасим группу целиком, с npm и node
   for p in "${PIDS[@]:-}"; do
-    if [ -n "$p" ]; then kill "$p" 2>/dev/null || true; fi
+    if [ -n "$p" ]; then kill -- "-$p" 2>/dev/null || kill "$p" 2>/dev/null || true; fi
   done
-  # дочерние процессы npm start / node
-  pkill -f "$WORK" 2>/dev/null || true
-  if [ -z "${KEEP:-}" ]; then rm -rf "$WORK"; else echo "Папка проверки сохранена: $WORK"; fi
+  sleep 1
+  if [ -z "${KEEP:-}" ]; then rm -rf "$WORK" 2>/dev/null || { sleep 2; rm -rf "$WORK" 2>/dev/null || true; }; else echo "Папка проверки сохранена: $WORK"; fi
 }
 trap cleanup EXIT
 
@@ -89,19 +89,23 @@ wait_http() { # url, ожидаемые коды (через |), секунды,
 
 log "5. Запуск серверов (как local/lk.ps1: без NODE_ENV=production)"
 unset NODE_ENV
+for port in "$PORT_OUT" "$PORT_IN"; do
+  if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$port/"; then fail "порт $port уже занят — задайте другие PORT_OUT / PORT_IN"; fi
+done
 DATA="$WORK/data"; mkdir -p "$DATA/lkout" "$DATA/lkin"
 export SERVICE_KEYS_FILE="$DATA/service-keys.json"
-(
+export SRC DATA WORK PORT_IN PORT_OUT
+setsid bash -c '
   cd "$SRC/apps/lkin"
   PORT="$PORT_IN" LKIN_DATA_DIR="$DATA/lkin" LKIN_DB=sqlite FLUX_LISTEN_HOST=127.0.0.1 \
     LKOUT_URL="http://127.0.0.1:$PORT_OUT" exec npm start >"$WORK/lkin.log" 2>&1
-) &
+' &
 PIDS+=($!)
-(
+setsid bash -c '
   cd "$SRC/apps/lkout"
   PORT="$PORT_OUT" LK_DATA_DIR="$DATA/lkout" LK_HOST=127.0.0.1 LK_PUBLIC_URL="http://localhost:$PORT_OUT" \
     APP_URL="http://localhost:$PORT_OUT" LKIN_URL="http://127.0.0.1:$PORT_IN" exec npm start >"$WORK/lkout.log" 2>&1
-) &
+' &
 PIDS+=($!)
 
 wait_http "http://127.0.0.1:$PORT_IN/api/health" 200 120 lkin

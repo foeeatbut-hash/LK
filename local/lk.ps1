@@ -168,6 +168,18 @@ function Sync-Sources {
   $out = & robocopy @rcArgs
   $code = $LASTEXITCODE
   if ($code -ge 8) { throw "Не удалось перенести исходники в $RunRoot (robocopy, код $code)." }
+  # package.json клиентов Prisma лежит в git: на него ссылается зависимость file:./prisma-clients/...
+  # в apps/lkin/package.json. Остальное в этой папке создаёт сборка (prisma generate), поэтому
+  # зеркало её не трогает (prisma-clients в $GeneratedDirNames), а эти файлы переносятся
+  # отдельно и только если их ещё нет: рабочая копия остаётся такой же, как папка из git.
+  foreach ($client in @('client-sqlite', 'client-pg')) {
+    $stubSrc = Join-Path $SourceRoot "apps\lkin\prisma-clients\$client\package.json"
+    $stubDst = Join-Path $RunRoot "apps\lkin\prisma-clients\$client\package.json"
+    if ((Test-Path -LiteralPath $stubSrc) -and -not (Test-Path -LiteralPath $stubDst)) {
+      Ensure-Dir (Split-Path -Parent $stubDst)
+      Copy-Item -LiteralPath $stubSrc -Destination $stubDst -Force
+    }
+  }
   $changed = @($out | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
   if ($changed.Count -eq 0) { return }
   Write-Step "Перенесено изменений: $($changed.Count)"
