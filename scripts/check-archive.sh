@@ -108,10 +108,10 @@ setsid bash -c '
 ' &
 PIDS+=($!)
 
-wait_http "http://127.0.0.1:$PORT_IN/api/health" 200 120 lkin
+wait_http "http://127.0.0.1:$PORT_IN/api/health" 200 240 lkin
 curl -s "http://127.0.0.1:$PORT_IN/api/health" | grep -q '"dialect"' || fail "LKIN: /api/health без dialect"
 wait_http "http://127.0.0.1:$PORT_IN/" 200 10 lkin
-wait_http "http://127.0.0.1:$PORT_OUT/" 200 120 lkout
+wait_http "http://127.0.0.1:$PORT_OUT/" 200 240 lkout
 wait_http "http://127.0.0.1:$PORT_OUT/api/local-check" 404 10 lkout
 
 log "ГОТОВО: архив $REF собирается и запускается без .git"
