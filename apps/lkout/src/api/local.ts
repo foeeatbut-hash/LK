@@ -52,6 +52,7 @@ import { ApiError, runMockRequest } from './client';
 import { eventLog } from './events';
 import { newId } from './ids';
 import { getDb, resetMockDb } from './mockDb';
+import { applyTransition, canApproveVersion, type ResultVersion } from '@veza/core';
 import { can, isVezaStaff } from './permissions';
 import { getRuntime, pickActor } from './runtime';
 
@@ -1342,6 +1343,21 @@ export async function createRequestDraft(
   });
 }
 
+// Поля заявки, которые меняет только сервер (сотрудники, срок, результат). Клиентская копия их не задаёт.
+const SERVER_MANAGED_REQUEST_FIELDS = [
+  'coreStatus',
+  'statusHistory',
+  'settingsSnapshot',
+  'assignedStaffId',
+  'assignedStaffName',
+  'resultVersions',
+  'approvedVersion',
+  'closeReason',
+  'submittedAt',
+  'submittedBy',
+  'staleAfterResult',
+] as const;
+
 export async function updateRequest(
   updated: SelectionRequest,
   actor?: UserProfile,
@@ -1360,22 +1376,37 @@ export async function updateRequest(
       throw new ApiError('FORBIDDEN', 'Нет прав на изменение этой заявки.');
     }
 
-    const statusChanged = prev.status !== updated.status;
-    const next: SelectionRequest = {
+    // Статус, срок, назначение, версии результата и снимок настроек ведёт сервер. Браузер
+    // присылает свою копию заявки, и она может быть устаревшей или подделанной: берём из
+    // неё только то, что проектировщик правит сам (название, позиции, примечание, проект).
+    const prevRaw = prev as SelectionRequest & Record<string, unknown>;
+    const isDraft = (prevRaw.coreStatus ?? prev.status) === 'draft';
+    const SUBMIT_TARGETS = ['draft', 'preliminary', 'exact_review', 'submitted', 'pending_confirmation'];
+    const requestedStatus = isDraft && SUBMIT_TARGETS.includes(updated.status as string) ? updated.status : prev.status;
+    const statusChanged = prev.status !== requestedStatus;
+    const next = {
       ...updated,
+      status: requestedStatus,
       updatedAt: new Date().toISOString(),
       revision: statusChanged ? (prev.revision ?? 1) + 1 : prev.revision ?? 1,
-      turn:
-        updated.status === 'exact_review'
+      turn: isDraft
+        ? requestedStatus === 'exact_review'
           ? 'veza'
-          : updated.status === 'preliminary'
+          : requestedStatus === 'preliminary'
             ? isVezaStaff(user)
               ? 'designer'
               : 'veza'
-            : updated.status === 'draft'
+            : requestedStatus === 'draft'
               ? 'designer'
-              : 'none',
-    };
+              : 'veza'
+        : prev.turn,
+      dueAt: prev.dueAt,
+    } as SelectionRequest & Record<string, unknown>;
+    for (const key of SERVER_MANAGED_REQUEST_FIELDS) {
+      if (key in prevRaw) next[key] = prevRaw[key];
+      else delete next[key];
+    }
+    if (!isDraft && updated.projectId !== prev.projectId) next.projectId = prev.projectId;
 
     db.requests[idx] = next;
 
@@ -1413,6 +1444,10 @@ export async function deleteRequest(
     const proj = findProject(existing.projectId);
     if (!can(user, 'request:write', proj)) {
       throw new ApiError('FORBIDDEN', 'Нет прав на удаление заявки.');
+    }
+    const existingStatus = (existing as SelectionRequest & { coreStatus?: string }).coreStatus ?? existing.status;
+    if (existingStatus !== 'draft') {
+      throw new ApiError('VALIDATION', 'Удалить можно только черновик. Отправленная заявка остаётся в журнале ВЕЗА.');
     }
 
     db.requests.splice(idx, 1);
@@ -2473,3 +2508,133 @@ export async function createKpRequestFromSpec(
 }
 
 
+
+// Приёмка и возврат опубликованной версии результата заявки проектировщиком (R08).
+export async function approveResult(
+  requestId: string,
+  versionNumber: number,
+  actor?: UserProfile,
+): Promise<{ id: string; status: 'approved'; approvedVersion: number }> {
+  return runMockRequest('приёмка результата заявки', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const req = db.requests.find((r) => r.id === requestId) as (SelectionRequest & {
+      coreStatus?: string;
+      resultVersions?: ResultVersion[];
+      approvedVersion?: number;
+      statusHistory?: Array<{ at: number; status: string }>;
+    }) | undefined;
+    if (!req) throw new ApiError('NOT_FOUND', 'Заявка не найдена.');
+    const proj = findProject(req.projectId);
+    if (!can(user, 'request:write', proj)) throw new ApiError('FORBIDDEN', 'Нет прав на эту заявку.');
+    const versions = req.resultVersions ?? [];
+    const latest = versions[versions.length - 1];
+    if (!latest || latest.n !== versionNumber) {
+      throw new ApiError('VALIDATION', 'Принять можно только последнюю опубликованную версию результата.');
+    }
+    const approveCheck = canApproveVersion(latest);
+    if (!approveCheck.ok) {
+      throw new ApiError('VALIDATION', approveCheck.reason ?? 'Есть позиции, которые ещё ждут ответа');
+    }
+    const nowIso = new Date().toISOString();
+    const tr = applyTransition(
+      { requestId: req.id, projectId: req.projectId, status: (req.coreStatus ?? req.status) as any, updatedAt: req.updatedAt },
+      { to: 'approved', actor: { id: user.id, role: 'designer' }, at: nowIso, payload: { version: versionNumber } },
+    );
+    if (!tr.ok) throw new ApiError('VALIDATION', tr.message);
+    req.coreStatus = 'approved';
+    (req as { status: string }).status = 'approved';
+    req.approvedVersion = versionNumber;
+    req.updatedAt = nowIso;
+    if (Array.isArray(req.statusHistory)) req.statusHistory.push({ at: Date.now(), status: 'approved' });
+    eventLog.record({
+      actor: user,
+      projectId: req.projectId,
+      entityKind: 'request',
+      entityId: req.id,
+      action: 'result.approved',
+      summary: `Принят результат «Изм. ${versionNumber}» по заявке ${req.code || req.id}`,
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+    return { id: req.id, status: 'approved', approvedVersion: versionNumber };
+  });
+}
+
+export async function returnResult(
+  requestId: string,
+  versionNumber: number,
+  comments: Array<{ positionId?: string; text: string }>,
+  actor?: UserProfile,
+): Promise<{ id: string; status: 'returned'; version: number }> {
+  return runMockRequest('возврат результата заявки', () => {
+    const db = getDb();
+    const user = resolveUser(actor);
+    const req = db.requests.find((r) => r.id === requestId) as (SelectionRequest & {
+      coreStatus?: string;
+      resultVersions?: ResultVersion[];
+      statusHistory?: Array<{ at: number; status: string }>;
+    }) | undefined;
+    if (!req) throw new ApiError('NOT_FOUND', 'Заявка не найдена.');
+    const proj = findProject(req.projectId);
+    if (!can(user, 'request:write', proj)) throw new ApiError('FORBIDDEN', 'Нет прав на эту заявку.');
+    const cleanComments = Array.isArray(comments)
+      ? comments.filter((c) => typeof c?.text === 'string' && c.text.trim().length > 0)
+      : [];
+    if (cleanComments.length === 0) {
+      throw new ApiError('VALIDATION', 'Для возврата результата нужен хотя бы один комментарий.');
+    }
+    const versions = req.resultVersions ?? [];
+    const latest = versions[versions.length - 1];
+    if (!latest || latest.n !== versionNumber) {
+      throw new ApiError('VALIDATION', 'Вернуть можно только последнюю опубликованную версию результата.');
+    }
+    const nowIso = new Date().toISOString();
+    const tr = applyTransition(
+      { requestId: req.id, projectId: req.projectId, status: (req.coreStatus ?? req.status) as any, updatedAt: req.updatedAt },
+      { to: 'returned', actor: { id: user.id, role: 'designer' }, at: nowIso, payload: { version: versionNumber } },
+    );
+    if (!tr.ok) throw new ApiError('VALIDATION', tr.message);
+    req.coreStatus = 'returned';
+    (req as { status: string }).status = 'returned';
+    req.turn = 'veza';
+    req.updatedAt = nowIso;
+    if (Array.isArray(req.statusHistory)) req.statusHistory.push({ at: Date.now(), status: 'returned' });
+
+    let thread = db.threads.find((t) => t.projectId === req.projectId);
+    if (!thread) {
+      thread = {
+        id: `thr-${req.projectId}`,
+        projectId: req.projectId,
+        title: req.title || 'Переписка по заявке',
+        topic: 'Заявка',
+        unreadCount: 0,
+        updatedAt: nowIso,
+        messages: [],
+      } as any;
+      db.threads.push(thread!);
+    }
+    for (const c of cleanComments) {
+      thread!.messages.push({
+        id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        authorId: user.id,
+        authorName: user.name,
+        authorRole: user.role,
+        text: c.positionId ? `[Позиция ${c.positionId}] ${c.text.trim()}` : c.text.trim(),
+        createdAt: nowIso,
+      } as any);
+    }
+    thread!.updatedAt = nowIso;
+    eventLog.record({
+      actor: user,
+      projectId: req.projectId,
+      entityKind: 'request',
+      entityId: req.id,
+      action: 'result.returned',
+      summary: `Возврат результата «Изм. ${versionNumber}» с замечаниями (${cleanComments.length})`,
+      visibility: 'all',
+      resolutionLevel: 'self',
+    });
+    return { id: req.id, status: 'returned', version: versionNumber };
+  });
+}

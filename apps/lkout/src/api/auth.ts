@@ -47,6 +47,11 @@ function resolveActor(actor?: UserProfile): UserProfile {
 const CODE_TTL_MS = 10 * 60 * 1000;
 const CODE_MAX_ATTEMPTS = 5;
 
+function storedCode(code: string): string {
+  const h = getRuntime().hashCode;
+  return h ? h(code) : code.trim();
+}
+
 function startCode(key: string): void {
   const db = getDb();
   db.codeMeta ??= {};
@@ -71,7 +76,7 @@ function checkCode(key: string, expected: string | undefined, given: string, wro
   if (meta.attempts >= CODE_MAX_ATTEMPTS) {
     throw new ApiError('VALIDATION', 'Слишком много неверных попыток. Запросите новый код.');
   }
-  if (given.trim() !== expected) {
+  if (storedCode(given) !== expected) {
     meta.attempts += 1;
     throw new ApiError('VALIDATION', wrongMessage);
   }
@@ -409,7 +414,7 @@ export async function sendInviteVerificationCode(
       throw new ApiError('VALIDATION', 'Личная ссылка неактивна.');
     }
     const code = getRuntime().makeCode('email');
-    db.emailCodesByToken[inv.token] = code;
+    db.emailCodesByToken[inv.token] = storedCode(code);
     startCode(`email:${inv.token}`);
     getRuntime().sendMail?.({
       to: inv.email,
@@ -570,6 +575,9 @@ export async function signInWithPassword(
     if (!user || !getRuntime().verifyPassword(savedPass, password)) {
       throw new ApiError('FORBIDDEN', 'Неверная электронная почта или пароль.');
     }
+    if ((user as { accessStatus?: string }).accessStatus === 'rejected') {
+      throw new ApiError('FORBIDDEN', 'Доступ в кабинет отклонён. Обратитесь к представителю ВЕЗА.');
+    }
 
     const nowIso = new Date().toISOString();
     for (const s of db.sessions) {
@@ -625,7 +633,7 @@ export async function requestPasswordReset(
       return { email: cleanEmail, demoCode: '' };
     }
     const code = getRuntime().makeCode('reset');
-    db.resetCodesByEmail[cleanEmail] = code;
+    db.resetCodesByEmail[cleanEmail] = storedCode(code);
     startCode(`reset:${cleanEmail}`);
     getRuntime().sendMail?.({
       to: cleanEmail,

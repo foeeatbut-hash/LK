@@ -17,6 +17,8 @@ export interface ApiRuntime {
   /** Идентификатор сессии (UserSession.id) устройства, которое сейчас делает запрос.
    *  Сервер знает его по cookie; в моке его нет — тогда «текущая» — последняя вошедшая. */
   currentSessionId?: () => string | null;
+  /** Вид, в котором код подтверждения хранится (сервер — HMAC; мок — как есть). */
+  hashCode?: (code: string) => string;
 }
 
 function randomPart(len: number): string {

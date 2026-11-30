@@ -44,14 +44,26 @@
 `stale`.
 
 ### Готово, когда
-- [ ] Публикация в LKIN → в LKOUT новая редакция за ≤ 1 мин при живой связи.
-- [ ] Позиции в отправленной заявке не изменились (проверка хэшей).
-- [ ] Неотправленная позиция показывает «Каталог обновлён».
-- [ ] Без связи LKOUT работает на последнем полученном снимке.
+- [x] Публикация в LKIN → в LKOUT новая редакция за ≤ 1 мин при живой связи.
+- [x] Позиции в отправленной заявке не изменились (проверка хэшей).
+- [x] Неотправленная позиция показывает «Каталог обновлён».
+- [x] Без связи LKOUT работает на последнем полученном снимке.
 
 ### Как проверить
 Проверки `packages/selection`; `apps/lkin/scripts/test-catalog-snapshot.ts`;
 `apps/lkout/server/catalog.test.ts`.
+
+### Статус
+сделана
+
+### Сделано
+- Добавлен packages/selection/src/snapshot.ts (uildSnapshot, snapshotHash) и экспорт в packages/selection/src/index.ts.
+- Добавлен pps/lkin/server/catalogSnapshot.ts (сборка снимка, хранение последних 10, GET /api/service/catalog/snapshot?have=<hash> с 304, отправка catalog.published), алиас @veza/selection в pps/lkin/tsconfig.json и подключение в pps/lkin/server.ts.
+- Добавлен pps/lkout/server/catalogSync.ts (приём catalog.published, фоновая синхронизация, работа офлайн на последнем снимке, правила обновления позиций) и подключён в pps/lkout/server/index.ts.
+- Проверено: Invoke-Lk test lkout (включая server/catalog.test.ts), Invoke-Lk test lkin, 
+px tsx scripts/test-catalog-snapshot.ts, Invoke-Lk build lkout, Invoke-Lk build lkin.
+
+Коммит: Общее: снимки каталога при публикации и синхронизация между LKIN и LKOUT (R18)
 
 ### Вопрос
 Пусто.
