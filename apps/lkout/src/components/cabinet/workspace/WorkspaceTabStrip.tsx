@@ -111,6 +111,7 @@ export const WorkspaceTabStrip: React.FC<WorkspaceTabStripProps> = ({
       active: false,
       zone: null,
     };
+    e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLButtonElement>, tab: WorkspaceTab) => {
@@ -119,7 +120,6 @@ export const WorkspaceTabStrip: React.FC<WorkspaceTabStripProps> = ({
     if (!s.active) {
       if (Math.hypot(e.clientX - s.startX, e.clientY - s.startY) < DRAG_THRESHOLD_PX) return;
       s.active = true;
-      e.currentTarget.setPointerCapture(e.pointerId);
       setDrag({ tabId: tab.id, label: describe(tab).label });
     }
     const g = ghostRef.current;

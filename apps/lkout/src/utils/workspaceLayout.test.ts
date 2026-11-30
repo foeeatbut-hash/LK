@@ -20,6 +20,7 @@ import {
   placeTab,
   pruneTabs,
   ratioBounds,
+  rebindUnboundTabs,
   resolveDropZone,
   serializeLayout,
   setCollapsed,
@@ -256,4 +257,14 @@ test('layoutStorageKey is per project; paneOfTab reports visible tabs', () => {
   assert.equal(layoutStorageKey('p1'), 'veza_workspace_layout_v1:p1');
   assert.equal(layoutStorageKey(null), 'veza_workspace_layout_v1:none');
   assert.equal(paneOfTab(base(), base().primaryId), 'primary');
+});
+
+test('rebindUnboundTabs binds none-tabs to the resolved project and keeps panes', () => {
+  let l = createLayout(createWorkspaceTab('requests', null));
+  l = openBeside(l, 'communication', null).layout;
+  const r = rebindUnboundTabs(l, 'p9');
+  assert.equal(getPrimaryTab(r).projectId, 'p9');
+  assert.equal(getSecondaryTab(r)?.projectId, 'p9');
+  assert.equal(r.splitOpen, true);
+  assert.equal(rebindUnboundTabs(l, null), l);
 });
