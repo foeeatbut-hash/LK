@@ -135,7 +135,9 @@ function sanitizeIsoDate(raw: unknown): string {
   if (!Number.isNaN(parsed)) {
     return new Date(parsed).toISOString().slice(0, 10);
   }
-  return '2026-12-28';
+  const fallback = new Date();
+  fallback.setDate(fallback.getDate() + 30);
+  return fallback.toISOString().slice(0, 10);
 }
 
 function sanitizeStage(raw: unknown): HvacProject['stage'] {

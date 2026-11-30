@@ -17,7 +17,7 @@ import type {
   UserProfile,
   WorkspaceSection,
 } from '../../types/hvac';
-import { formatRelativeTimeRu, formatShortDateRu } from '../../utils/timeFormat';
+import { formatRelativeTimeRu, formatShortDateRu, pluralRu } from '../../utils/timeFormat';
 
 interface SummarySectionProps {
   currentUser: UserProfile;
@@ -365,7 +365,7 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
                     onClick={() => onOpenSection('projects')}
                     className="font-medium text-[var(--text)] hover:text-[var(--accent-text)] tabular-nums cursor-pointer"
                   >
-                    {projects.length} активных
+                    {projects.length} {pluralRu(projects.length, 'активный', 'активных', 'активных')}
                   </button>
                 </dd>
               </div>
@@ -380,7 +380,7 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
                     onClick={() => onOpenSection('calculations')}
                     className="font-medium text-[var(--text)] hover:text-[var(--accent-text)] tabular-nums cursor-pointer"
                   >
-                    {scopedCalcs.length} сохранённых
+                    {scopedCalcs.length} {pluralRu(scopedCalcs.length, 'сохранённый', 'сохранённых', 'сохранённых')}
                   </button>
                 </dd>
               </div>

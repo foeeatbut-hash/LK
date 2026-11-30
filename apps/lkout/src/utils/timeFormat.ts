@@ -68,6 +68,17 @@ export function formatShortDateRu(iso: string): string {
   return `${date.getDate()} ${MONTHS_SHORT_RU[date.getMonth()]}`;
 }
 
+/** Русское склонение по числу: pluralRu(1, 'проект', 'проекта', 'проектов') → «проект». */
+export function pluralRu(n: number, one: string, few: string, many: string): string {
+  const abs = Math.abs(Math.trunc(n));
+  const last = abs % 10;
+  const lastTwo = abs % 100;
+  if (lastTwo >= 11 && lastTwo <= 14) return many;
+  if (last === 1) return one;
+  if (last >= 2 && last <= 4) return few;
+  return many;
+}
+
 export function formatDateTimeRu(iso: string): string {
   if (!iso) return '';
   const date = new Date(iso);

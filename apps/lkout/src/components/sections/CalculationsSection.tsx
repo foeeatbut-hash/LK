@@ -68,6 +68,7 @@ import { CalcFieldControl } from './calc/CalcFieldControl';
 import { CalcInspectorPanel } from './calc/CalcInspectorPanel';
 import { CalcTableEditor } from './calc/CalcTableEditor';
 import { MollierIdChart } from './calc/MollierIdChart';
+import { ModalRoot } from '../ModalRoot';
 
 const DRAFT_STORAGE_KEY = 'veza_calc_draft_v14';
 
@@ -2232,7 +2233,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
 
       {/* §2.4 "Разница" Diff Modal for Stale Calculation */}
       {diffModalOpen && (
-        <div
+        <ModalRoot onClose={() => setDiffModalOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="Разница при пересчёте устаревшего расчёта"
@@ -2310,12 +2311,12 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
               )}
             </div>
           </div>
-        </div>
+        </ModalRoot>
       )}
 
       {/* §2.4 Batch Recalculate Stale Preview Modal */}
       {batchRecalcOpen && (
-        <div
+        <ModalRoot onClose={() => setBatchRecalcOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="Пересчёт устаревших расчётов"
@@ -2377,7 +2378,7 @@ export const CalculationsSection: React.FC<CalculationsSectionProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalRoot>
       )}
     </div>
   );
