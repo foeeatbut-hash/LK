@@ -134,22 +134,22 @@ export default function RequestsScreen() {
   return (
     <div className="flex flex-col h-full bg-[var(--flux-surface)] text-[var(--flux-text)]">
       <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-[var(--flux-line)]">
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1" role="tablist" aria-label="Разделы заявок">
           {tabs.map((t) => (
-            <button key={t.id} type="button" onClick={() => { setSelectedId(null); setTab(t.id); }} className={`fx-btn fx-btn-sm ${tab === t.id && !selectedId ? 'fx-btn-primary' : ''}`}>{t.label}</button>
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id && !selectedId} onClick={() => { setSelectedId(null); setTab(t.id); }} className={`fx-btn fx-btn-sm ${tab === t.id && !selectedId ? 'fx-btn-primary' : ''}`}>{t.label}</button>
           ))}
         </div>
         <button type="button" onClick={() => (tab === 'all' ? void loadAll() : void loadQueue())} className="fx-btn fx-btn-sm"><RefreshCw className="w-3.5 h-3.5 mr-1" />Обновить</button>
       </div>
 
       {offlineMsg && (
-        <div className="flex items-center gap-2 px-4 py-2 text-xs bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border-b border-amber-200 dark:border-amber-800">
-          <WifiOff className="w-3.5 h-3.5 shrink-0" /><span>{offlineMsg}</span>
+        <div className="flex items-center gap-2 px-4 py-2 text-xs bg-[var(--flux-sel)] text-[var(--flux-text)] border-b border-[var(--flux-line)]">
+          <WifiOff className="w-3.5 h-3.5 shrink-0 text-[var(--flux-warn)]" /><span>{offlineMsg}</span>
         </div>
       )}
 
       {actionError && (
-        <div role="alert" className="flex items-center justify-between gap-2 px-4 py-2 text-xs bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-200 border-b border-red-200 dark:border-red-800">
+        <div role="alert" className="flex items-center justify-between gap-2 px-4 py-2 text-xs bg-[var(--flux-bad-soft)] text-[var(--flux-bad-text)] border-b border-[var(--flux-line)]">
           <span>{actionError}</span>
           <button type="button" className="fx-btn fx-btn-sm" onClick={() => setActionError(null)}>Закрыть</button>
         </div>

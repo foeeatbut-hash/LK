@@ -37,6 +37,7 @@ export const RepLinksPanel: React.FC<RepLinksPanelProps> = ({ currentUserId, isC
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (offline || !region.trim()) return;
+    setError(null);
     const res = await fetch(`${apiBase}/rep-links`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ region: region.trim(), orgHint: orgHint.trim() || undefined, expiresInDays }) });
     const data = (await res.json().catch(() => ({}))) as { ok?: boolean; link?: RepLink; message?: string };
     if (res.ok && data.ok && data.link) { setLinks((prev) => [data.link!, ...prev]); setRegion(''); setOrgHint(''); setShowForm(false); }
@@ -45,45 +46,62 @@ export const RepLinksPanel: React.FC<RepLinksPanelProps> = ({ currentUserId, isC
 
   const handleRevoke = async (link: RepLink) => {
     const res = await fetch(`${apiBase}/rep-links/${encodeURIComponent(link.id)}`, { method: 'DELETE', credentials: 'include' });
-    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; link?: RepLink };
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; link?: RepLink; message?: string };
     if (res.ok && data.ok && data.link) setLinks((prev) => prev.map((x) => (x.id === link.id ? data.link! : x)));
+    else setError(data.message || 'Не удалось отозвать ссылку.');
   };
 
+  const handleCopy = async (link: RepLink) => {
+    try {
+      await navigator.clipboard.writeText(`${portalBaseUrl.replace(/\/+$/, '')}/cabinet/register?rep=${encodeURIComponent(link.token)}`);
+      setCopiedId(link.id); setTimeout(() => setCopiedId(null), 1500);
+    } catch { setError('Браузер не дал скопировать ссылку: разрешите доступ к буферу обмена.'); }
+  };
+
+  const nowMs = Date.now();
   return (
-    <section className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-700">
-        <div className="flex items-center gap-2"><Link2 className="w-4 h-4 text-slate-500" /><h3 className="text-sm font-semibold">Ссылки представителя</h3></div>
-        <button type="button" disabled={offline} onClick={() => setShowForm((v) => !v)} className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md bg-blue-600 text-white disabled:opacity-50"><Plus className="w-3.5 h-3.5" />Новая ссылка</button>
+    <section className="border border-[var(--flux-line)] rounded-[var(--flux-radius-md)] bg-[var(--flux-surface)]">
+      <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--flux-line)]">
+        <div className="flex items-center gap-2"><Link2 className="w-4 h-4 text-[var(--flux-text-muted)]" /><h3 className="text-[13px] font-semibold">Ссылки представителя</h3></div>
+        <button type="button" disabled={offline} aria-expanded={showForm} onClick={() => setShowForm((v) => !v)} className="fx-btn fx-btn-primary fx-btn-sm"><Plus className="w-3.5 h-3.5 mr-1" />Новая ссылка</button>
       </div>
       {showForm && (
-        <form onSubmit={handleCreate} className="p-4 border-b border-slate-200 dark:border-slate-700 grid grid-cols-1 sm:grid-cols-4 gap-2 items-end text-xs">
-          <input required value={region} onChange={(e) => setRegion(e.target.value)} placeholder="Регион *" className="rounded border px-2 py-1.5 dark:bg-slate-900 dark:border-slate-700" />
-          <input value={orgHint} onChange={(e) => setOrgHint(e.target.value)} placeholder="Организация" className="rounded border px-2 py-1.5 dark:bg-slate-900 dark:border-slate-700" />
-          <select value={expiresInDays} onChange={(e) => setExpiresInDays(Number(e.target.value) as 30 | 90 | 180)} className="rounded border px-2 py-1.5 dark:bg-slate-900 dark:border-slate-700">
-            <option value={30}>30 дней</option><option value={90}>90 дней</option><option value={180}>180 дней</option>
-          </select>
-          <button type="submit" className="px-3 py-1.5 rounded bg-blue-600 text-white font-medium">Создать</button>
+        <form onSubmit={handleCreate} className="px-4 py-3 border-b border-[var(--flux-line)] grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto_auto] gap-2 items-end">
+          <div className="fx-field"><label htmlFor="rl-region" className="fx-label">Регион *</label><input id="rl-region" autoFocus required value={region} onChange={(e) => setRegion(e.target.value)} className="fx-input h-7" /></div>
+          <div className="fx-field"><label htmlFor="rl-org" className="fx-label">Подсказка организации</label><input id="rl-org" value={orgHint} onChange={(e) => setOrgHint(e.target.value)} className="fx-input h-7" /></div>
+          <div className="fx-field"><label htmlFor="rl-days" className="fx-label">Действует</label>
+            <select id="rl-days" value={expiresInDays} onChange={(e) => setExpiresInDays(Number(e.target.value) as 30 | 90 | 180)} className="fx-input h-7"><option value={30}>30 дней</option><option value={90}>90 дней</option><option value={180}>180 дней</option></select></div>
+          <button type="submit" className="fx-btn fx-btn-primary fx-btn-sm h-7">Создать</button>
         </form>
       )}
-      {error && <div className="px-4 py-2 text-xs text-red-600">{error}</div>}
-      {loading ? <div className="p-4 text-xs text-slate-500">Загрузка…</div> : visibleLinks.length === 0 ? <div className="p-4 text-xs text-slate-500">Ссылок пока нет.</div> : (
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500"><tr><th className="px-4 py-2">Регион</th><th className="px-3 py-2">Организация</th><th className="px-3 py-2">До</th><th className="px-3 py-2 text-right">Исп.</th><th className="px-4 py-2 text-right">Действия</th></tr></thead>
-          <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
-            {visibleLinks.map((link) => (
-              <tr key={link.id} className={link.revokedAt ? 'opacity-60' : ''}>
-                <td className="px-4 py-2 font-medium">{link.region}{link.revokedAt && <span className="ml-2 text-red-600">Отозвана</span>}</td>
-                <td className="px-3 py-2">{link.orgHint || '—'}</td>
-                <td className="px-3 py-2">{formatDate(link.expiresAt)}</td>
-                <td className="px-3 py-2 text-right">{link.uses}</td>
-                <td className="px-4 py-2 text-right space-x-1">
-                  <button type="button" disabled={Boolean(link.revokedAt)} onClick={async () => { await navigator.clipboard.writeText(`${portalBaseUrl.replace(/\/+$/, '')}/cabinet/register?rep=${encodeURIComponent(link.token)}`); setCopiedId(link.id); setTimeout(() => setCopiedId(null), 1500); }} className="inline-flex items-center gap-1 px-2 py-1 rounded border dark:border-slate-600">
-                    {copiedId === link.id ? <><Check className="w-3 h-3 text-emerald-600" />Скопировано</> : <><Copy className="w-3 h-3" />Копия</>}
-                  </button>
-                  {!link.revokedAt && <button type="button" disabled={offline} onClick={() => void handleRevoke(link)} className="inline-flex items-center gap-1 px-2 py-1 rounded border border-red-200 text-red-600"><Ban className="w-3 h-3" />Отозвать</button>}
-                </td>
-              </tr>
-            ))}
+      {error && <div role="alert" className="px-4 py-2 fx-error">{error}</div>}
+      {loading ? (
+        <div className="p-4 space-y-2" aria-busy="true">{[0, 1].map((i) => <div key={i} className="h-8 rounded bg-[var(--flux-sel)] animate-pulse" />)}</div>
+      ) : visibleLinks.length === 0 ? (
+        <div className="fx-empty py-8"><div className="fx-empty-title">Ссылок пока нет</div><div className="fx-empty-text">Создайте ссылку и передайте её проектировщику региона.</div></div>
+      ) : (
+        <table className="fx-table w-full">
+          <thead><tr><th>Регион</th><th>Организация</th><th className="w-28">Создана</th><th className="w-28">Действует до</th><th className="w-16 text-right">Исп.</th><th className="w-48 text-right">Действия</th></tr></thead>
+          <tbody>
+            {visibleLinks.map((link) => {
+              const expired = Date.parse(link.expiresAt) < nowMs;
+              const dead = Boolean(link.revokedAt) || expired;
+              return (
+                <tr key={link.id} className={dead ? 'opacity-60' : ''}>
+                  <td className="font-medium">{link.region}{link.revokedAt && <span className="fx-badge fx-badge-bad ml-2">отозвана</span>}{!link.revokedAt && expired && <span className="fx-badge ml-2">истекла</span>}</td>
+                  <td className="text-[var(--flux-text-muted)]">{link.orgHint || '—'}</td>
+                  <td className="tabular-nums text-[var(--flux-text-muted)]">{formatDate(link.createdAt)}</td>
+                  <td className="tabular-nums">{formatDate(link.expiresAt)}</td>
+                  <td className="text-right tabular-nums">{link.uses}</td>
+                  <td className="text-right">
+                    <div className="inline-flex gap-1">
+                      <button type="button" disabled={dead} onClick={() => void handleCopy(link)} className="fx-btn fx-btn-sm">{copiedId === link.id ? <><Check className="w-3 h-3 mr-1" />Скопировано</> : <><Copy className="w-3 h-3 mr-1" />Скопировать</>}</button>
+                      {!link.revokedAt && <button type="button" disabled={offline} onClick={() => void handleRevoke(link)} className="fx-btn fx-btn-danger fx-btn-sm"><Ban className="w-3 h-3 mr-1" />Отозвать</button>}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       )}

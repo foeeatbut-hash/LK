@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 
 export interface DecisionDiffItem { field: string; was: string; now: string }
 export type DecisionMode = 'corrected' | 'rejected';
@@ -10,6 +11,8 @@ export interface DecisionDialogProps {
   onOpenSelection?: () => void; onClose: () => void; onSubmit: (payload: DecisionPayload) => Promise<void> | void;
 }
 
+const MAX_REASON = 1000;
+
 export const DecisionDialog: React.FC<DecisionDialogProps> = ({ open, mode, positionLabel, initialVariant, initialDiff, busy = false, onOpenSelection, onClose, onSubmit }) => {
   const [reason, setReason] = useState('');
   const [whatToDo, setWhatToDo] = useState('');
@@ -17,75 +20,97 @@ export const DecisionDialog: React.FC<DecisionDialogProps> = ({ open, mode, posi
   const [diffWas, setDiffWas] = useState('');
   const [diffNow, setDiffNow] = useState('');
   const [errors, setErrors] = useState<{ reason?: string; whatToDo?: string; diff?: string }>({});
+  const firstRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const dialogRef = useRef<HTMLFormElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    setReason(''); setWhatToDo(''); setDiffField(''); setDiffWas(''); setDiffNow(''); setErrors({});
+    const t = window.setTimeout(() => firstRef.current?.focus(), 0);
+    return () => window.clearTimeout(t);
+  }, [open, mode, positionLabel]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) { e.stopPropagation(); onClose(); return; }
+      // Фокус остаётся внутри окна.
+      if (e.key === 'Tab' && dialogRef.current) {
+        const items = Array.from(dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input, textarea, a[href]'));
+        if (items.length === 0) return;
+        const first = items[0]; const last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [open, busy, onClose]);
-  useEffect(() => { if (open) { setReason(''); setWhatToDo(''); setDiffField(''); setDiffWas(''); setDiffNow(''); setErrors({}); } }, [open, mode, positionLabel]);
+
   if (!open) return null;
   const hasPresetDiff = Array.isArray(initialDiff) && initialDiff.length > 0;
+  const title = mode === 'corrected' ? `Исправить позицию ${positionLabel}` : `Отклонить позицию ${positionLabel}`;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const nextErr: { reason?: string; whatToDo?: string; diff?: string } = {};
     const trimmedReason = reason.trim();
     const trimmedWhat = whatToDo.trim();
-    if (!trimmedReason) nextErr.reason = 'Укажите причину решения.';
-    else if (trimmedReason.length > 1000) nextErr.reason = 'Причина не должна превышать 1000 знаков.';
+    if (!trimmedReason) nextErr.reason = 'Укажите причину: проектировщик её увидит.';
+    else if (trimmedReason.length > MAX_REASON) nextErr.reason = `Не длиннее ${MAX_REASON} знаков.`;
     let diff: DecisionDiffItem[] | undefined = hasPresetDiff ? initialDiff : undefined;
     if (mode === 'corrected' && !hasPresetDiff) {
-      if (!diffField.trim() || !diffNow.trim()) nextErr.diff = 'Укажите изменённый параметр и новое значение.';
+      if (!diffField.trim() || !diffNow.trim()) nextErr.diff = 'Укажите параметр и новое значение.';
       else diff = [{ field: diffField.trim(), was: diffWas.trim() || '—', now: diffNow.trim() }];
     }
-    if (mode === 'rejected' && !trimmedWhat) nextErr.whatToDo = 'Укажите, что сделать проектировщику.';
+    if (mode === 'rejected' && !trimmedWhat) nextErr.whatToDo = 'Напишите, что сделать проектировщику.';
     setErrors(nextErr);
     if (Object.keys(nextErr).length > 0) return;
     await onSubmit({ decision: mode, ...(mode === 'corrected' ? { variant: initialVariant, diff } : {}), reason: trimmedReason, ...(mode === 'rejected' ? { whatToDo: trimmedWhat } : {}) });
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true">
-      <form onSubmit={handleSubmit} className="w-full max-w-lg rounded-lg border border-neutral-300 bg-white p-4 shadow-xl dark:border-neutral-700 dark:bg-neutral-900">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-base font-semibold">{mode === 'corrected' ? `Исправить позицию ${positionLabel}` : `Отклонить позицию ${positionLabel}`}</h3>
-          <button type="button" onClick={onClose} aria-label="Закрыть" className="text-sm text-neutral-500">✕</button>
+    <div className="fx-backdrop fixed inset-0 z-50 flex items-center justify-center p-4" role="presentation">
+      <form ref={dialogRef} onSubmit={handleSubmit} role="dialog" aria-modal="true" aria-labelledby="decision-title" className="fx-dialog w-full max-w-lg">
+        <div className="fx-dialog-head justify-between">
+          <h3 id="decision-title" className="text-[15px] font-semibold">{title}</h3>
+          <button type="button" onClick={onClose} disabled={busy} aria-label="Закрыть" className="fx-btn fx-btn-quiet fx-btn-sm !px-1"><X className="w-4 h-4" /></button>
         </div>
-        {mode === 'corrected' && (
-          <div className="mb-3 space-y-2 rounded border border-neutral-200 p-2.5 text-sm dark:border-neutral-700">
-            <div className="flex items-center justify-between">
-              <span className="font-medium">Изменения варианта</span>
-              {onOpenSelection && <button type="button" onClick={onOpenSelection} className="text-xs text-blue-600 hover:underline">Открыть «Подбор»</button>}
-            </div>
-            {hasPresetDiff ? (
-              <ul className="space-y-1 text-xs">{initialDiff!.map((d, i) => <li key={i}>{d.field}: <span className="line-through opacity-70">{d.was}</span> → <b>{d.now}</b></li>)}</ul>
-            ) : (
-              <div className="grid grid-cols-3 gap-2">
-                <input value={diffField} onChange={(e) => setDiffField(e.target.value)} placeholder="Параметр" className="rounded border px-2 py-1 text-xs dark:border-neutral-700 dark:bg-neutral-800" />
-                <input value={diffWas} onChange={(e) => setDiffWas(e.target.value)} placeholder="Было" className="rounded border px-2 py-1 text-xs dark:border-neutral-700 dark:bg-neutral-800" />
-                <input value={diffNow} onChange={(e) => setDiffNow(e.target.value)} placeholder="Стало *" className="rounded border px-2 py-1 text-xs dark:border-neutral-700 dark:bg-neutral-800" />
+        <div className="fx-dialog-body space-y-3">
+          {mode === 'corrected' && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="fx-label">Что изменено в варианте</span>
+                {onOpenSelection && <button type="button" onClick={onOpenSelection} className="text-xs text-[var(--flux-accent-text)] hover:underline">Открыть «Подбор»</button>}
               </div>
-            )}
-            {errors.diff && <p className="text-xs text-red-600">{errors.diff}</p>}
+              {hasPresetDiff ? (
+                <ul className="space-y-1 text-xs">{initialDiff!.map((d, i) => <li key={i}>{d.field}: <span className="line-through opacity-70">{d.was}</span> → <b>{d.now}</b></li>)}</ul>
+              ) : (
+                <div className="grid grid-cols-3 gap-2">
+                  <input ref={(el) => { if (mode === 'corrected') firstRef.current = el; }} value={diffField} onChange={(e) => setDiffField(e.target.value)} placeholder="Параметр *" aria-label="Параметр" className="fx-input h-7" />
+                  <input value={diffWas} onChange={(e) => setDiffWas(e.target.value)} placeholder="Было" aria-label="Было" className="fx-input h-7" />
+                  <input value={diffNow} onChange={(e) => setDiffNow(e.target.value)} placeholder="Стало *" aria-label="Стало" className="fx-input h-7" />
+                </div>
+              )}
+              {errors.diff && <p className="fx-error">{errors.diff}</p>}
+            </div>
+          )}
+          <div className="fx-field">
+            <label htmlFor="decision-reason" className="fx-label">Причина * <span className="tabular-nums font-normal">({reason.length}/{MAX_REASON})</span></label>
+            <textarea id="decision-reason" ref={(el) => { if (mode === 'rejected' || hasPresetDiff) firstRef.current = el; }} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={Boolean(errors.reason)} className="fx-input w-full !h-auto p-2" />
+            {errors.reason && <p className="fx-error">{errors.reason}</p>}
           </div>
-        )}
-        <div className="mb-3">
-          <label className="mb-1 block text-xs font-medium">Причина * ({reason.length}/1000)</label>
-          <textarea autoFocus rows={3} maxLength={1050} value={reason} onChange={(e) => setReason(e.target.value)} className="w-full rounded border border-neutral-300 p-2 text-sm dark:border-neutral-700 dark:bg-neutral-800" />
-          {errors.reason && <p className="mt-1 text-xs text-red-600">{errors.reason}</p>}
+          {mode === 'rejected' && (
+            <div className="fx-field">
+              <label htmlFor="decision-what" className="fx-label">Что сделать проектировщику *</label>
+              <textarea id="decision-what" rows={2} value={whatToDo} onChange={(e) => setWhatToDo(e.target.value)} aria-invalid={Boolean(errors.whatToDo)} className="fx-input w-full !h-auto p-2" />
+              {errors.whatToDo && <p className="fx-error">{errors.whatToDo}</p>}
+            </div>
+          )}
         </div>
-        {mode === 'rejected' && (
-          <div className="mb-3">
-            <label className="mb-1 block text-xs font-medium">Что сделать проектировщику *</label>
-            <textarea rows={2} value={whatToDo} onChange={(e) => setWhatToDo(e.target.value)} className="w-full rounded border border-neutral-300 p-2 text-sm dark:border-neutral-700 dark:bg-neutral-800" />
-            {errors.whatToDo && <p className="mt-1 text-xs text-red-600">{errors.whatToDo}</p>}
-          </div>
-        )}
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} disabled={busy} className="rounded border px-3 py-1.5 text-sm dark:border-neutral-700">Отмена</button>
-          <button type="submit" disabled={busy} className="rounded bg-blue-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">{busy ? 'Сохранение…' : mode === 'corrected' ? 'Сохранить исправление' : 'Отклонить'}</button>
+        <div className="fx-dialog-foot">
+          <button type="button" onClick={onClose} disabled={busy} className="fx-btn">Отмена</button>
+          <button type="submit" disabled={busy} className={`fx-btn ${mode === 'rejected' ? 'fx-btn-danger-fill' : 'fx-btn-primary'}`}>{busy ? 'Сохранение…' : mode === 'corrected' ? 'Сохранить исправление' : 'Отклонить'}</button>
         </div>
       </form>
     </div>

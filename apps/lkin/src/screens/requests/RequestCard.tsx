@@ -30,6 +30,8 @@ export const RequestCard: React.FC<RequestCardProps> = ({ requestId, onBack }) =
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [askOpen, setAskOpen] = useState(false);
   const [askText, setAskText] = useState('');
+  const [closeOpen, setCloseOpen] = useState(false);
+  const [closeReason, setCloseReason] = useState('');
   const [dialog, setDialog] = useState<{ pos: StaffPositionItem; mode: DecisionMode } | null>(null);
 
   const load = useCallback(async () => {
@@ -57,13 +59,13 @@ export const RequestCard: React.FC<RequestCardProps> = ({ requestId, onBack }) =
   };
 
   if (loading && !data) return <div className="p-6 text-xs text-[var(--flux-text-muted)]">Загрузка заявки…</div>;
-  if (!data) return <div className="p-6 text-xs text-red-600">{error || offlineMsg || 'Заявка не найдена.'}</div>;
+  if (!data) return <div className="p-6 text-xs text-[var(--flux-bad-text)]" role="alert">{error || offlineMsg || 'Заявка не найдена.'}</div>;
 
   const readOnly = Boolean(offlineMsg);
   return (
     <div className="flex flex-col flex-1 min-h-0 overflow-auto p-4 space-y-4">
-      {offlineMsg && <div className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">{offlineMsg}</div>}
-      {error && <div className="rounded border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>}
+      {offlineMsg && <div role="status" className="fx-note fx-note-warn border border-[var(--flux-line)] rounded px-3">{offlineMsg} Показаны последние загруженные данные, действия отключены.</div>}
+      {error && <div role="alert" className="rounded border border-[var(--flux-line)] bg-[var(--flux-bad-soft)] px-3 py-2 text-xs text-[var(--flux-bad-text)]">{error}</div>}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--flux-line)] pb-3">
         <div className="flex items-center gap-3">
           {onBack && <button type="button" onClick={onBack} className="fx-btn fx-btn-sm">← К списку</button>}
@@ -75,20 +77,29 @@ export const RequestCard: React.FC<RequestCardProps> = ({ requestId, onBack }) =
         <div className="flex items-center gap-2">
           <SlaBar sla={data.sla} />
           {!readOnly && data.allowed.includes('accept') && <button type="button" disabled={busyAction !== null} onClick={() => void postJson(`/api/portal/requests/${data.id}/accept`, {}, 'accept')} className="fx-btn fx-btn-primary fx-btn-sm">Принять</button>}
-          {!readOnly && data.allowed.includes('ask') && <button type="button" disabled={busyAction !== null} onClick={() => setAskOpen((v) => !v)} className="fx-btn fx-btn-sm">Вопрос проектировщику</button>}
+          {!readOnly && data.allowed.includes('ask') && <button type="button" disabled={busyAction !== null} aria-expanded={askOpen} onClick={() => setAskOpen((v) => !v)} className="fx-btn fx-btn-sm">Вопрос проектировщику…</button>}
+          {!readOnly && data.allowed.includes('close') && <button type="button" disabled={busyAction !== null} aria-expanded={closeOpen} onClick={() => setCloseOpen((v) => !v)} className="fx-btn fx-btn-danger fx-btn-sm">Закрыть заявку…</button>}
         </div>
       </div>
 
+      {closeOpen && (
+        <form className="flex gap-2" onSubmit={async (e) => { e.preventDefault(); if (!closeReason.trim()) { setError('Укажите причину закрытия: проектировщик её увидит.'); return; } if (await postJson(`/api/portal/requests/${data.id}/close`, { reason: closeReason.trim() }, 'close')) { setCloseReason(''); setCloseOpen(false); } }}>
+          <input autoFocus value={closeReason} onChange={(e) => setCloseReason(e.target.value)} placeholder="Причина закрытия *" aria-label="Причина закрытия" className="fx-input h-7 flex-1" />
+          <button type="submit" disabled={busyAction !== null} className="fx-btn fx-btn-danger-fill fx-btn-sm">Закрыть</button>
+          <button type="button" onClick={() => setCloseOpen(false)} className="fx-btn fx-btn-sm">Отмена</button>
+        </form>
+      )}
+
       {askOpen && (
         <div className="flex gap-2">
-          <input value={askText} onChange={(e) => setAskText(e.target.value)} placeholder="Текст вопроса проектировщику…" className="fx-input flex-1" />
+          <input autoFocus aria-label="Вопрос проектировщику" value={askText} onChange={(e) => setAskText(e.target.value)} placeholder="Текст вопроса проектировщику…" className="fx-input h-7 flex-1" onKeyDown={(e) => { if (e.key === 'Enter' && askText.trim() && busyAction === null) e.currentTarget.nextElementSibling instanceof HTMLButtonElement && e.currentTarget.nextElementSibling.click(); }} />
           <button type="button" disabled={!askText.trim() || busyAction !== null} onClick={async () => { if (await postJson(`/api/portal/requests/${data.id}/ask`, { text: askText.trim() }, 'ask')) { setAskText(''); setAskOpen(false); } }} className="fx-btn fx-btn-primary fx-btn-sm">Отправить</button>
         </div>
       )}
 
-      <div className="flex gap-2 border-b border-[var(--flux-line)] pb-2 text-xs">
+      <div className="flex gap-1 border-b border-[var(--flux-line)] pb-2 text-xs" role="tablist">
         {([['positions', `Позиции (${data.positions.length})`], ['versions', `Версии (${data.resultVersions.length})`], ['journal', `Журнал (${data.events.length})`]] as const).map(([id, label]) => (
-          <button key={id} type="button" onClick={() => setTab(id)} className={`fx-btn fx-btn-sm ${tab === id ? 'fx-btn-primary' : ''}`}>{label}</button>
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`fx-btn fx-btn-sm ${tab === id ? 'fx-btn-primary' : ''}`}>{label}</button>
         ))}
       </div>
 
@@ -105,7 +116,8 @@ export const RequestCard: React.FC<RequestCardProps> = ({ requestId, onBack }) =
       )}
       {tab === 'journal' && (
         <div className="space-y-1 text-xs">
-          {data.events.map((ev, idx) => <div key={ev.id ?? idx} className="rounded border border-[var(--flux-line)] px-3 py-1.5"><span className="text-[var(--flux-text-muted)]">{ev.at || ev.createdAt || ''}</span> · <b>{ev.actorName || 'Система'}</b>: {ev.summary || ev.type}</div>)}
+          {data.events.length === 0 && <div className="fx-empty py-8"><div className="fx-empty-title">Событий пока нет</div></div>}
+          {data.events.map((ev, idx) => { const t = new Date(ev.at || ev.createdAt || ''); return <div key={ev.id ?? idx} className="flex gap-3 border-b border-[var(--flux-line)] px-1 py-1.5"><span className="w-32 shrink-0 tabular-nums text-[var(--flux-text-muted)]">{Number.isNaN(t.getTime()) ? '' : t.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span><span><b>{ev.actorName || 'Система'}</b> · {ev.summary || ev.type}</span></div>; })}
         </div>
       )}
 
