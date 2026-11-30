@@ -1823,7 +1823,7 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
           </nav>
 
           {/* Compact / mobile sections menu */}
-          <div className="relative lg:hidden">
+          <div className="relative lg:hidden min-w-0">
             <button
               type="button"
               onClick={() => {
@@ -1833,11 +1833,11 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
               }}
               aria-expanded={mobileNavOpen}
               aria-haspopup="menu"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[var(--text)] bg-[var(--side)] hover:bg-[var(--hover)] border border-[var(--line)] rounded-md whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 max-w-full px-2.5 py-1.5 text-xs font-semibold text-[var(--text)] bg-[var(--side)] hover:bg-[var(--hover)] border border-[var(--line)] rounded-md whitespace-nowrap cursor-pointer"
             >
-              <Menu className="w-3.5 h-3.5 text-[var(--text-2)]" aria-hidden="true" />
-              <span>{getSectionMeta(currentSectionForHighlight).shortLabel}</span>
-              <ChevronDown className="w-3.5 h-3.5 text-[var(--text-3)]" aria-hidden="true" />
+              <Menu className="hidden min-[420px]:block w-3.5 h-3.5 shrink-0 text-[var(--text-2)]" aria-hidden="true" />
+              <span className="truncate min-w-0">{getSectionMeta(currentSectionForHighlight).shortLabel}</span>
+              <ChevronDown className="w-3.5 h-3.5 shrink-0 text-[var(--text-3)]" aria-hidden="true" />
             </button>
 
             {mobileNavOpen && (
