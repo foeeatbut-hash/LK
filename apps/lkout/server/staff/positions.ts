@@ -401,7 +401,7 @@ export async function handleStaffPositions(
 
   recordStaffEvent(ctx, tr.event, {
     actorName: actor.name,
-    summary: `Решение по позиции ${pos.systemTag}: ${decision}`,
+    summary: `Решение по позиции ${pos.systemTag}: ${{ verified: 'проверена', corrected: 'исправлена', rejected: 'отклонена' }[decision]}`,
   });
   ctx.scheduleSave();
   sendStaffJson(res, 200, {

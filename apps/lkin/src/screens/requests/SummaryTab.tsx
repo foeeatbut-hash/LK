@@ -94,36 +94,36 @@ export const SummaryTab: React.FC = () => {
   const isEmpty = data !== null && data.eventsCount === 0 && data.requests.total === 0;
 
   return (
-    <div className="flex flex-col gap-4 p-4 text-sm text-slate-900 dark:text-slate-100">
-      {offline && <div className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">Нет связи с кабинетом проектировщика. Показаны последние загруженные данные.</div>}
-      {error && <div className="rounded border border-red-300 bg-red-50 px-3 py-2 text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">{error}</div>}
+    <div className="flex flex-col gap-4 p-4 text-[13px] overflow-auto flex-1">
+      {offline && <div className="fx-note fx-note-warn border border-[var(--flux-line)] rounded px-3">Нет связи с кабинетом проектировщика. Показаны последние загруженные данные.</div>}
+      {error && <div role="alert" className="rounded border border-[var(--flux-line)] bg-[var(--flux-bad-soft)] px-3 py-2 text-[var(--flux-bad-text)]">{error}</div>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {([['28d', '4 недели'], ['90d', 'Квартал'], ['custom', 'Свой период']] as const).map(([id, label]) => (
             <button key={id} type="button" onClick={() => applyPreset(id)}
-              className={`rounded px-3 py-1.5 font-medium transition ${preset === id ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900' : 'border border-slate-300 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800'}`}>
+              aria-pressed={preset === id} className={`fx-btn fx-btn-sm ${preset === id ? 'fx-btn-primary' : ''}`}>
               {label}
             </button>
           ))}
           {preset === 'custom' && (
             <div className="flex items-center gap-1.5">
-              <input type="date" value={range.from} max={range.to} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-700 dark:bg-slate-900" />
+              <input type="date" value={range.from} max={range.to} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} className="fx-input h-7" />
               <span>—</span>
-              <input type="date" value={range.to} min={range.from} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-700 dark:bg-slate-900" />
+              <input type="date" value={range.to} min={range.from} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} className="fx-input h-7" />
             </div>
           )}
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" disabled={loading} onClick={() => void load(range.from, range.to)} className="inline-flex items-center gap-1.5 rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800">
+          <button type="button" disabled={loading} onClick={() => void load(range.from, range.to)} className="fx-btn fx-btn-sm">
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Обновить
           </button>
-          <button type="button" disabled={!data || isEmpty} onClick={exportXlsx} className="inline-flex items-center gap-1.5 rounded bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-700 disabled:opacity-50">
+          <button type="button" disabled={!data || isEmpty} onClick={exportXlsx} className="fx-btn fx-btn-primary fx-btn-sm">
             <Download className="h-4 w-4" /> Выгрузить .xlsx
           </button>
         </div>
       </div>
       {isEmpty ? (
-        <div className="rounded-lg border border-slate-200 p-8 text-center text-slate-500 dark:border-slate-800">За этот период событий нет</div>
+        <div className="fx-empty py-16"><div className="fx-empty-title">За этот период событий нет</div></div>
       ) : data ? (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -133,12 +133,12 @@ export const SummaryTab: React.FC = () => {
             <KpiCard title="Исправлено / отклонено" value={`${data.decisions.correctedOrRejectedSharePct}%`} sub={`испр.: ${data.decisions.corrected} · откл.: ${data.decisions.rejected} из ${data.decisions.total}`} />
             <KpiCard title="Принятые результаты" value={`${data.results.approvedSharePct}%`} sub={`принято: ${data.results.approved} · возврат: ${data.results.returned} из ${data.results.published}`} />
           </div>
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800">
-            <div className="border-b border-slate-200 px-4 py-2.5 font-semibold dark:border-slate-800">Нагрузка по инженерам</div>
+          <div className="border border-[var(--flux-line)] rounded-[var(--flux-radius-md)]">
+            <div className="border-b border-[var(--flux-line)] px-4 py-2 font-semibold">Нагрузка по инженерам</div>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-900/60">
+                  <tr className="border-b border-[var(--flux-line)] bg-[var(--flux-bg)] text-xs text-[var(--flux-text-muted)]">
                     <th className="px-4 py-2">Инженер</th>
                     <th className="px-4 py-2 text-right">Заявок в работе</th>
                     <th className="px-4 py-2 text-right">Позиций в работе</th>
@@ -148,9 +148,9 @@ export const SummaryTab: React.FC = () => {
                 </thead>
                 <tbody>
                   {data.engineers.length === 0 ? (
-                    <tr><td colSpan={5} className="px-4 py-4 text-center text-slate-500">Нет данных по инженерам</td></tr>
+                    <tr><td colSpan={5} className="px-4 py-4 text-center text-[var(--flux-text-muted)]">Нет данных по инженерам</td></tr>
                   ) : data.engineers.map((row) => (
-                    <tr key={row.staffId} className="border-b border-slate-100 last:border-0 dark:border-slate-800/70">
+                    <tr key={row.staffId} className="border-b border-[var(--flux-line)] last:border-0 tabular-nums">
                       <td className="px-4 py-2 font-medium">{row.staffName}</td>
                       <td className="px-4 py-2 text-right">{row.activeRequests}</td>
                       <td className="px-4 py-2 text-right">{row.activePositions}</td>
@@ -169,9 +169,9 @@ export const SummaryTab: React.FC = () => {
 };
 
 const KpiCard: React.FC<{ title: string; value: string; sub: string }> = ({ title, value, sub }) => (
-  <div className="rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-    <div className="text-xs text-slate-500 dark:text-slate-400">{title}</div>
-    <div className="mt-1 text-xl font-semibold">{value}</div>
-    <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{sub}</div>
+  <div className="border border-[var(--flux-line)] rounded-[var(--flux-radius-md)] bg-[var(--flux-surface)] p-3">
+    <div className="text-xs text-[var(--flux-text-muted)]">{title}</div>
+    <div className="mt-1 text-xl font-semibold tabular-nums">{value}</div>
+    <div className="mt-1 text-xs text-[var(--flux-text-muted)]">{sub}</div>
   </div>
 );

@@ -1,3 +1,4 @@
+import { isDesignerTurn, resolveCoreStatus, type ExtendedSelectionRequest } from './DesignerRequestFlow';
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
@@ -85,22 +86,23 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
 
     for (const req of scopedRequests) {
       const proj = projectById.get(req.projectId);
-      const isMyTurn =
-        isDraftRequest(req) || req.status === 'preliminary' || req.turn === 'designer';
+      // Ход у проектировщика: черновик, вопрос инженера, готовый результат.
+      const core = resolveCoreStatus(req as ExtendedSelectionRequest);
+      const isMyTurn = isDesignerTurn(core);
 
       if (!isMyTurn) continue;
       out.push({
         id: `turn-req-${req.id}`,
-        dotTone: req.status === 'preliminary' ? 'sky' : 'amber',
+        dotTone: core === 'published' ? 'sky' : 'amber',
         title: `${req.code} · ${req.title}`,
         detail:
-          req.status === 'preliminary'
-            ? 'Предварительный подбор готов — проверьте габариты и уточните напор'
-            : req.status === 'draft'
+          core === 'published'
+            ? 'Результат готов — примите его или верните с замечаниями'
+            : core === 'draft'
               ? `Черновик · ${req.items.length} поз. · можно отправить с неполными данными`
-              : 'Нужен ваш ответ по заявке',
+              : 'Инженер задал вопрос — ответьте в переписке',
         projectLabel: scope === 'all' ? proj?.shortName || proj?.name : undefined,
-        actionLabel: isDraftRequest(req) ? 'Дополнить' : 'Открыть',
+        actionLabel: core === 'draft' ? 'Дополнить' : core === 'published' ? 'Принять результат' : 'Ответить',
         onAction: () => onOpenRequest(req.id, false),
       });
     }
