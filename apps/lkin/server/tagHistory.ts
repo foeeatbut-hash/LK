@@ -42,6 +42,7 @@ export const TAG_SOURCE = {
   capture: 'захват',
   restore: 'восстановление',
   builder: 'Конструктор',
+  tagging: 'Тегирование',
 } as const;
 export type TagSource = typeof TAG_SOURCE[keyof typeof TAG_SOURCE];
 

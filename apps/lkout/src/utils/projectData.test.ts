@@ -122,7 +122,7 @@ test('Step 1.3 API: wizard creation, climate change stale marking, rooms/systems
       stage: 'Стадия РД',
       winterDesignTempC: -19,
       deadline: '2026-12-15',
-      curatorName: 'Дмитрий Кравцов (ВЕЗА Юг)',
+      curatorName: 'Региональный менеджер ВЕЗА Юг',
       systemsSummary: [],
       description: 'Создано через мастер',
     },
@@ -180,4 +180,10 @@ test('Step 1.3 API: wizard creation, climate change stale marking, rooms/systems
     boot3.projects.some((p) => p.id === created.id),
     false,
   );
+});
+
+test("контакты ВЕЗА в справочнике и в новых проектах — роли, а не выдуманные фамилии", async () => {
+  const { SP131_CITIES, getRegionalVezaManager } = await import("../data/sp131Climate");
+  for (const c of SP131_CITIES) assert.match(c.vezaRegionManager, /^Региональный менеджер ВЕЗА/);
+  assert.equal(getRegionalVezaManager("Нет такого города"), "Региональный менеджер ВЕЗА");
 });

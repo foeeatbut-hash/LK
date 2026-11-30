@@ -12,6 +12,12 @@ export function getInitialTheme(): ThemeMode {
   } catch {
     // Ignore storage access errors
   }
+  // Пока человек не выбрал тему сам, следуем настройке системы
+  try {
+    if (window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
+  } catch {
+    // matchMedia недоступен
+  }
   return 'light';
 }
 
@@ -25,7 +31,11 @@ export function applyThemeToDocument(theme: ThemeMode): void {
     root.classList.remove('dark');
   }
   try {
-    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    // Выбор сохраняем только когда он отличается от системного: пока человек не трогал
+    // переключатель, тема продолжает следовать за настройкой системы.
+    const system = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (stored || theme !== system) window.localStorage.setItem(THEME_STORAGE_KEY, theme);
   } catch {
     // Ignore storage access errors
   }

@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
   KeyRound,
   Laptop,
   LogOut,
+  Mail,
   MonitorSmartphone,
   ShieldCheck,
   Smartphone,
@@ -50,6 +51,42 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
 
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [mailPrefs, setMailPrefs] = useState<{ request: boolean; position: boolean; message: boolean }>({
+    request: true,
+    position: true,
+    message: true,
+  });
+  const [mailNotice, setMailNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/mail/preferences', { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data?.preferences) setMailPrefs(data.preferences);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleToggleMailPref = async (key: 'request' | 'position' | 'message') => {
+    const next = { ...mailPrefs, [key]: !mailPrefs[key] };
+    setMailPrefs(next);
+    setMailNotice(null);
+    try {
+      const r = await fetch('/api/mail/preferences', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [key]: next[key] }),
+      });
+      if (r.ok) setMailNotice('Настройки писем сохранены.');
+    } catch {
+      // В локальном режиме без сервера оставляем выбор в состоянии компонента.
+    }
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,10 +115,11 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
     setBusy(true);
     try {
       await changePassword(currentPass, newPass);
+      await onRefresh();
       setCurrentPass('');
       setNewPass('');
       setConfirmPass('');
-      setPassNotice('Пароль успешно изменён.');
+      setPassNotice('Пароль изменён. На других устройствах нужно войти заново.');
     } catch (err) {
       setPassError(err instanceof ApiError ? err.message : 'Не удалось изменить пароль.');
     } finally {
@@ -255,6 +293,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                 <input
                   id="pass-cur"
                   type="password"
+                  autoComplete="current-password"
                   required
                   value={currentPass}
                   onChange={(e) => setCurrentPass(e.target.value)}
@@ -268,6 +307,8 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                 <input
                   id="pass-new"
                   type="password"
+                  autoComplete="new-password"
+                  maxLength={200}
                   required
                   minLength={8}
                   value={newPass}
@@ -282,6 +323,8 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                 <input
                   id="pass-confirm"
                   type="password"
+                  autoComplete="new-password"
+                  maxLength={200}
                   required
                   minLength={8}
                   value={confirmPass}
@@ -323,8 +366,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
             <ul className="divide-y divide-[var(--line)] border-t border-b border-[var(--line)]">
               {sessions.map((s) => (
                 <li key={s.id} className="py-3 flex items-start gap-2.5 text-xs">
-                  {s.deviceLabel.toLowerCase().includes('ipad') ||
-                  s.deviceLabel.toLowerCase().includes('iphone') ? (
+                  {/ipad|iphone|ios|android/i.test(s.deviceLabel) ? (
                     <Smartphone className="w-4 h-4 text-[var(--text-3)] shrink-0 mt-0.5" aria-hidden="true" />
                   ) : (
                     <Laptop className="w-4 h-4 text-[var(--text-3)] shrink-0 mt-0.5" aria-hidden="true" />
@@ -360,6 +402,50 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                 </button>
               )}
             </div>
+          </div>
+
+          <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-5 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-bold text-[var(--text)]">
+              <Mail className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
+              <h3>Письма и уведомления</h3>
+            </div>
+            {mailNotice && (
+              <div role="status" className="p-2 bg-[var(--green-soft)] rounded-lg text-xs text-[var(--green-text)]">
+                {mailNotice}
+              </div>
+            )}
+            <div className="space-y-2.5 text-xs text-[var(--text-2)]">
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={mailPrefs.request}
+                  onChange={() => void handleToggleMailPref('request')}
+                  className="mt-0.5 accent-[var(--accent)]"
+                />
+                <span>Ход заявок (принята, нужен ответ, результат готов, закрыта)</span>
+              </label>
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={mailPrefs.position}
+                  onChange={() => void handleToggleMailPref('position')}
+                  className="mt-0.5 accent-[var(--accent)]"
+                />
+                <span>Решения по позициям (проверена, исправлена, отклонена)</span>
+              </label>
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={mailPrefs.message}
+                  onChange={() => void handleToggleMailPref('message')}
+                  className="mt-0.5 accent-[var(--accent)]"
+                />
+                <span>Новые сообщения ВЕЗА (сводкой раз в 10 минут)</span>
+              </label>
+            </div>
+            <p className="text-[11px] text-[var(--text-3)]">
+              Обязательные письма (коды, приглашения, сброс пароля и статус доступа) приходят всегда.
+            </p>
           </div>
         </div>
       </div>

@@ -41,6 +41,8 @@ export interface MockDbState {
   emailCodesByToken: Record<string, string>;
   /** Pending password reset codes: email (lowercased) -> code */
   resetCodesByEmail: Record<string, string>;
+  /** Срок и число попыток для кодов: `email:<token>` и `reset:<email>`. */
+  codeMeta?: Record<string, { expiresAt: string; attempts: number }>;
   invites: InviteRecord[];
   sessions: UserSession[];
   /** Currently authenticated user ID, or null when signed out. */
@@ -56,6 +58,8 @@ export interface MockDbState {
   positions: EquipmentPosition[];
   requests: SelectionRequest[];
   threads: ChatThread[];
+  /** Вложения переписки: id файла -> содержимое (см. api/chat.ts). */
+  chatFiles?: Record<string, import('./chat').ChatFileRecord>;
   /** Per-user server-side read revisions for notifications: userId -> (baseKey -> revisionKey) */
   notificationReadByUser: Record<string, Record<string, string>>;
   /** Per-user server-side dismissed revisions for notifications: userId -> (baseKey -> revisionKey) */

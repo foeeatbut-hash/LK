@@ -185,10 +185,25 @@ export interface HvacProject {
 }
 
 export interface ChatAttachment {
-  type: 'request' | 'calculation' | 'file';
+  /** `request` и `calculation` — живые ссылки на объекты кабинета; `file` и `image` — файлы. */
+  type: 'request' | 'calculation' | 'file' | 'image';
   refId: string;
   label: string;
   meta: string;
+  mime?: string;
+  size?: number;
+  /** Маленькая картинка для предпросмотра (data URL), только у `image`. */
+  preview?: string;
+  /** Где файл лежит в хранилище проекта: `07 Переписка/<тема>/<имя>`. */
+  path?: string;
+}
+
+export interface ChatReplyPreview {
+  /** Место исходного сообщения в теме: по нему лента находит его, даже если оно не загружено. */
+  seq?: number;
+  authorName: string;
+  text: string;
+  deleted?: boolean;
 }
 
 export interface ChatMessage {
@@ -198,10 +213,34 @@ export interface ChatMessage {
   authorName: string;
   authorInitials?: string;
   authorRole?: string;
-  timestamp: string; // ISO 8601
+  /** Время создания по часам сервера, ISO 8601. */
+  timestamp: string;
   text: string;
   attachment?: ChatAttachment;
+  attachments?: ChatAttachment[];
   internal?: boolean;
+  /** Порядок в теме: растёт на 1, не меняется. Нет у ещё не отправленных. */
+  seq?: number;
+  /** Версия сообщения в теме: растёт при правке, удалении, закреплении. */
+  rev?: number;
+  /** Ключ повторной отправки: тот же ключ — то же сообщение, дубля не будет. */
+  clientId?: string;
+  replyToId?: string;
+  replyPreview?: ChatReplyPreview;
+  mentions?: string[];
+  editedAt?: string;
+  deletedAt?: string;
+  pinnedAt?: string;
+  /** Служебная строка («Заявка закрыта»): без автора и без правок. */
+  kind?: 'system';
+}
+
+export interface ChatParticipant {
+  id: string;
+  name: string;
+  initials: string;
+  role: string;
+  side: 'designer' | 'veza';
 }
 
 export interface ChatThread {
@@ -213,10 +252,31 @@ export interface ChatThread {
   vezaSpecialist: string;
   vezaRole: string;
   vezaPhoneExt: string;
+  /** Непрочитанное для смотрящего; считается сервером из отметки прочтения. */
   unreadCount: number;
   updatedAt: string; // ISO 8601
   turn?: 'designer' | 'veza' | 'none';
+  /** Для списка и выдачи: последние сообщения темы, не вся история. */
   messages: ChatMessage[];
+  /** Хэштег темы: `#З-418`. */
+  hashtag?: string;
+  /** Тема закрыта на запись (заявка закрыта). */
+  closedAt?: string;
+  participants?: ChatParticipant[];
+  /** Версия темы: самая большая `rev` среди сообщений. */
+  rev?: number;
+  lastSeq?: number;
+  totalCount?: number;
+  hasMoreBefore?: boolean;
+  /** До какого `seq` прочитал смотрящий и до какого — другая сторона. */
+  myReadSeq?: number;
+  peerReadSeq?: number;
+  /** Непрочитанных сообщений с упоминанием смотрящего. */
+  mentionUnread?: number;
+  /** Хранится на сервере: отметки прочтения проектировщиков по id пользователя. */
+  readMarkers?: Record<string, number>;
+  /** Хранится на сервере: до какого `seq` дочитали в ВЕЗА (проставляет LKIN). */
+  vezaReadSeq?: number;
 }
 
 export interface VezaCatalogUnit {

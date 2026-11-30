@@ -215,8 +215,8 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
       `Полный напор ΔP: ${parsedPressure ? `${parsedPressure} Па` : `Не указан (допустимый диапазон модели: ${unit.minPressurePa}–${unit.maxPressurePa} Па)`}`,
       `Габариты (Ш×В×Д): ${unit.dimensionsMm} мм`,
       `Ориентировочная мощность: ${unit.powerKw}`,
-      `Акустический уровень: ${unit.noiseDb} дБА`,
-      `Доступные BIM-модели: ${unit.bimFormats.join(', ')}`,
+      `Акустический уровень: ${unit.noiseDb > 0 ? `${unit.noiseDb} дБА` : 'не задан'}`,
+      ...(unit.bimFormats.length > 0 ? [`Доступные BIM-модели: ${unit.bimFormats.join(', ')}`] : []),
     ];
     const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -495,8 +495,8 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <p className="text-xs text-[var(--text-2)]">
-                        {formatCategoryShort(unit.category)} · {unit.series} · BIM:{' '}
-                        {unit.bimFormats.join(', ')}
+                        {formatCategoryShort(unit.category)} · {unit.series}
+                        {unit.bimFormats.length > 0 ? ` · BIM: ${unit.bimFormats.join(', ')}` : ''}
                       </p>
                       <h4 className="text-[15px] font-semibold text-[var(--text)] mt-0.5">
                         {unit.model}
@@ -504,7 +504,7 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
                     </div>
                     {loadPercent !== null && (
                       <div className="text-right">
-                        <p className="text-xs text-[var(--text-2)]">Загрузка сечения</p>
+                        <p className="text-xs text-[var(--text-2)]">Загрузка по расходу</p>
                         <p className="text-sm font-semibold font-mono-tech text-[var(--accent-text)]">
                           {loadPercent}%
                         </p>
@@ -538,7 +538,7 @@ export const SelectionSection: React.FC<SelectionSectionProps> = ({
                     <div>
                       <span className="text-[var(--text-2)] block">Шум Lw</span>
                       <span className="font-mono-tech font-medium text-[var(--text)]">
-                        {unit.noiseDb} дБА
+                        {unit.noiseDb > 0 ? `${unit.noiseDb} дБА` : '—'}
                       </span>
                     </div>
                   </div>

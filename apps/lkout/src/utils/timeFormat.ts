@@ -68,6 +68,27 @@ export function formatShortDateRu(iso: string): string {
   return `${date.getDate()} ${MONTHS_SHORT_RU[date.getMonth()]}`;
 }
 
+/** Русское склонение по числу: pluralRu(1, 'проект', 'проекта', 'проектов') → «проект». */
+export function pluralRu(n: number, one: string, few: string, many: string): string {
+  const abs = Math.abs(Math.trunc(n));
+  const last = abs % 10;
+  const lastTwo = abs % 100;
+  if (lastTwo >= 11 && lastTwo <= 14) return many;
+  if (last === 1) return one;
+  if (last >= 2 && last <= 4) return few;
+  return many;
+}
+
+/** Короткое название для вкладки: до `max` знаков, обрезка по границе слова, без висячих запятых и тире. */
+export function shortProjectName(name: string, max = 28): string {
+  const clean = name.trim().replace(/\s+/g, ' ');
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max + 1);
+  const space = cut.lastIndexOf(' ');
+  const base = space >= Math.floor(max / 2) ? cut.slice(0, space) : clean.slice(0, max);
+  return base.replace(/[\s,;:·—–-]+$/, '');
+}
+
 export function formatDateTimeRu(iso: string): string {
   if (!iso) return '';
   const date = new Date(iso);

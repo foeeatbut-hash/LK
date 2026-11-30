@@ -46,6 +46,7 @@ import {
 import { formatShortDateRu } from '../../utils/timeFormat';
 import { serializeProjectToJson } from '../../utils/projectJsonImport';
 import { ProjectRoomsTable, ProjectSystemsTable } from './ProjectTablesEditor';
+import { ModalRoot } from '../ModalRoot';
 
 export type ProjectSettingsGroupId =
   | 'general'
@@ -1870,7 +1871,7 @@ export const ProjectSettingsSection: React.FC<ProjectSettingsSectionProps> = ({
 
       {/* Modal 1: Impact on Calculations Confirmation (§1.2) */}
       {pendingImpact && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3">
+        <ModalRoot onClose={() => setPendingImpact(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3">
           <div
             role="dialog"
             aria-modal="true"
@@ -1928,12 +1929,12 @@ export const ProjectSettingsSection: React.FC<ProjectSettingsSectionProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalRoot>
       )}
 
       {/* Modal 2: Danger Zone Confirmation */}
       {dangerModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3">
+        <ModalRoot onClose={() => setDangerModal(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3">
           <div
             role="dialog"
             aria-modal="true"
@@ -2023,7 +2024,7 @@ export const ProjectSettingsSection: React.FC<ProjectSettingsSectionProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalRoot>
       )}
     </div>
   );

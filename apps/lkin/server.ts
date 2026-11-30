@@ -24,6 +24,15 @@ import { registerJournalRoutes } from './server/moduleJournal.js';
 import { MODULE_ROOT_KEY_HEX } from './server/moduleStore.js';
 import { registerFeedbackRoutes } from './server/routes/feedback.js';
 import { registerPolicyRoutes } from './server/routes/policy.js';
+import { registerServiceRoutes } from './server/service/routes.js';
+import { registerServiceStorageRoutes } from './server/routes/serviceStorage.js';
+import { attachE3BridgeHub } from './server/e3bridge/hub.js';
+import { registerE3BridgeRoutes } from './server/e3bridge/routes.js';
+import { createPortalClient } from './server/portal/client.js';
+import { registerPortalRoutes } from './server/portal/routes.js';
+import { createPortalEventDispatcher } from './server/portal/events.js';
+import { createPortalProjectHandler } from './server/portalProjects.js';
+import { createCatalogSnapshotManager, registerCatalogSnapshotRoutes } from './server/catalogSnapshot.js';
 import { cleanOrphanChatFiles } from './server/services/chatFiles.js';
 import { registerFileChunkRoutes } from './server/routes/fileChunks.js';
 import { registerArchiveRoutes } from './server/routes/archives.js';
@@ -62,6 +71,10 @@ import { registerE3AttributeUploadRoutes } from './server/routes/e3AttributeUplo
 import { registerE3ExportRoutes } from './server/routes/e3Exports.js';
 import { entryOf } from './src/lib/permissions.js';
 import { registerBuilderRoutes } from './server/routes/builder.js';
+import { registerTaggingRoutes } from './server/routes/tagging.js';
+import { registerTaggingItemRoutes } from './server/routes/taggingItems.js';
+import { registerTaggingMigrationRoutes } from './server/routes/taggingMigrations.js';
+import { seedTaggingDemoOnce } from './server/taggingSeed.js';
 import { registerEquipmentViewRoutes } from './server/routes/equipmentViews.js';
 import { registerImportJobRoutes } from './server/routes/importJobs.js';
 import { startImportJobs } from './server/importJobs.js';
@@ -113,6 +126,7 @@ import { bootstrapLocalDatabase, createEmptyLocalDatabase } from './server/datab
 import { requiresOwner, requiresAdministrator, isPrivilegedUser, administratorPermission } from './server/accessPolicy.js';
 import { createAuthSessions, registerSessionRoutes } from './server/authSessions.js';
 import { registerOwnerRoutes } from './server/routes/owner.js';
+import { registerTestProfileRoutes, seedTestProfiles, testProfilesEnabled } from './server/testProfiles.js';
 import { registerProjectEntityGuard } from './server/projectEntityAccess.js';
 import { protectSessionSockets } from './server/sessionSockets.js';
 import { authTokenFromRequest, createCookieAuth } from './server/authCookies.js';
@@ -683,7 +697,7 @@ function permAllows(perms: Record<string, any>, feature: string): boolean {
   return true;
 }
 
-const AUTH_EXEMPT = new Set(['/api/health', '/api/login', '/api/owner/setup']);
+const AUTH_EXEMPT = new Set(['/api/health', '/api/login', '/api/owner/setup', '/api/test-profiles', '/api/service/health', '/api/service/events', '/api/service/catalog/snapshot', '/api/service/ping', '/api/e3/pair']);
 app.use('/api', (_req: Request, res: Response, next) => {
   if (!startupDatabaseFailure) return next();
   return res.status(503).json({
@@ -801,6 +815,8 @@ registerAuthRoutes(app, {
   isClockTampered: () => trustedTime.isTampered(),
 });
 
+const TEST_PROFILES_ON = testProfilesEnabled();
+registerTestProfileRoutes(app, TEST_PROFILES_ON);
 const ownerSetup = registerOwnerRoutes(app, { issueOwnerAuthToken: authSessions.issueOwner, hashPassword, invalidateAuthUser, dataDir: ventAppDataPath, log: logInit });
 registerSessionRoutes(app, authSessions, cookieAuth);
 
@@ -820,6 +836,36 @@ const limits = registerLimitRoutes(app, () => prisma);
 registerJournalRoutes(app, { getPrisma: () => prisma, can: userCan, rootHex: () => MODULE_ROOT_KEY_HEX });
 registerFileSharingRoutes(app, { chunkBytes: limits.chunkBytes });
 registerPolicyRoutes(app);
+const portalEvents = createPortalEventDispatcher({
+  io,
+  getAuthUser,
+  effectivePermsOf,
+  notify,
+  now: trustedNowSync,
+});
+const handlePortalProjectEvent = createPortalProjectHandler({
+  getPrisma: () => prisma,
+  notifyAll: (category, title, body, targetRoute) => notifyAll(category, title, body, targetRoute),
+  log: logInit,
+});
+const serviceRuntime = registerServiceRoutes(app, {
+  dataDir: appDataDir(),
+  appVersion: () => APP_VERSION,
+  onEvent: async (env, actor) => { await handlePortalProjectEvent(env, actor); await portalEvents.handleEvent(env); },
+  log: logInit,
+});
+const portalClient = createPortalClient({
+  baseUrl: process.env.LKOUT_INTERNAL_URL || process.env.LKOUT_URL || 'http://127.0.0.1:3001',
+  keyStore: serviceRuntime.keyStore,
+});
+const catalogSnapshots = createCatalogSnapshotManager({ dataDir: appDataDir(), outbox: serviceRuntime.outbox, log: logInit });
+registerCatalogSnapshotRoutes(app, { keyStore: serviceRuntime.keyStore, manager: catalogSnapshots });
+registerServiceStorageRoutes(app, { keyStore: serviceRuntime.keyStore, outbox: serviceRuntime.outbox, chunkBytes: limits.chunkBytes });
+registerPortalRoutes(app, {
+  client: portalClient,
+  effectivePermsOf,
+  now: trustedNowSync,
+});
 registerFeedbackRoutes(app, { can: userCan, feedbackChunkBytes: limits.feedbackChunkBytes, appVersion: () => APP_VERSION });
 // Содержимое файла едет кусками: предела на размер больше нет. Право записи на
 // общий диск считается тем же способом, что и для остальных действий с файлами
@@ -1022,8 +1068,14 @@ registerE3AttributeRoutes(app, userCan);
 registerE3SolutionRoutes(app, userCan);
 registerE3AttributeUploadRoutes(app);
 registerE3ExportRoutes(app, userCan);
+const e3BridgeHub = attachE3BridgeHub(httpServer);
+registerE3BridgeRoutes(app, e3BridgeHub);
 registerCatalogRoutes(app, userCan);
 registerBuilderRoutes(app);
+// Тегирование: правила присвоения тегов (docs/lkin/tagging.md)
+registerTaggingRoutes(app);
+registerTaggingItemRoutes(app);
+registerTaggingMigrationRoutes(app);
 registerEquipmentViewRoutes(app);
 registerImportJobRoutes(app);
 // Фоновый ввоз расчётов: очередь живёт в базе и переживает закрытое окно
@@ -1079,7 +1131,20 @@ registerEntityIdMigrationRoutes(app);
 
 async function startServer() {
   await startupDatabaseReady;
-  if (prisma && !startupDatabaseFailure) await ownerSetup.prepareOwnerSetup();
+  if (prisma && !startupDatabaseFailure) {
+    if (TEST_PROFILES_ON) {
+      // Тестовый режим: готовые профили, код запуска владельца не нужен
+      try {
+        await seedTestProfiles(prisma, hashPassword, verifyPassword, logInit);
+        logInit('[Тестовые профили] Включены (docs/test-profiles.md). На боевом сервере выключить: LKIN_TEST_PROFILES=0.');
+      } catch (error: any) {
+        logInit(`[Тестовые профили] Не созданы: ${error?.message || error}`);
+        await ownerSetup.prepareOwnerSetup();
+      }
+    } else {
+      await ownerSetup.prepareOwnerSetup();
+    }
+  }
   // Выводим полный путь к файлу БД, который пытается открыть Prisma при старте
   const defaultLocalDbPath = path.join(ventAppDataPath, 'database.sqlite');
   try {
@@ -1198,6 +1263,7 @@ async function startServer() {
       .catch((e) => logInit(`[Проводник] очистка корзины не удалась: ${e?.message || e}`));
   };
   tendExplorer();
+  seedTaggingDemoOnce(logInit).catch((e) => logInit(`[Тегирование] демо не заведено: ${e?.message || e}`));
   setInterval(tendExplorer, 6 * 60 * 60 * 1000).unref();
 
   httpServer.listen(PORT, listenHost(), () => {

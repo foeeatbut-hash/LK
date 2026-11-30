@@ -18,7 +18,7 @@ const PROJECT: HvacProject = {
   stage: 'Стадия П',
   winterDesignTempC: -24,
   deadline: '2026-12-18',
-  curatorName: 'Сергей Лаптев',
+  curatorName: 'Демо Инженер',
   systemsSummary: ['П1', 'В2'],
   description: 'Тест',
 };

@@ -1,8 +1,8 @@
+import { isDesignerTurn, resolveCoreStatus, type ExtendedSelectionRequest } from './DesignerRequestFlow';
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Calculator,
-  Columns2,
   FilePenLine,
   FolderKanban,
   MessageSquare,
@@ -17,7 +17,8 @@ import type {
   UserProfile,
   WorkspaceSection,
 } from '../../types/hvac';
-import { formatRelativeTimeRu, formatShortDateRu } from '../../utils/timeFormat';
+import { isDraftRequest, scopeRequestsByProject } from '../../utils/requestScope';
+import { formatRelativeTimeRu, formatShortDateRu, pluralRu } from '../../utils/timeFormat';
 
 interface SummarySectionProps {
   currentUser: UserProfile;
@@ -55,7 +56,10 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
     return list.filter((item) => item.projectId === activeProject.id);
   };
 
-  const scopedRequests = useMemo(() => filterByProject(requests), [requests, scope, activeProject]);
+  const scopedRequests = useMemo(
+    () => scopeRequestsByProject(requests, scope === 'all' ? null : activeProject?.id),
+    [requests, scope, activeProject],
+  );
   const scopedCalcs = useMemo(() => filterByProject(calculations), [calculations, scope, activeProject]);
   const scopedThreads = useMemo(() => filterByProject(threads), [threads, scope, activeProject]);
   const scopedEvents = useMemo(() => {
@@ -78,29 +82,28 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
       projectLabel?: string;
       actionLabel: string;
       onAction: () => void;
-      onBeside: () => void;
     }[] = [];
 
     for (const req of scopedRequests) {
       const proj = projectById.get(req.projectId);
-      const isMyTurn =
-        req.status === 'draft' || req.status === 'preliminary' || req.turn === 'designer';
+      // Ход у проектировщика: черновик, вопрос инженера, готовый результат.
+      const core = resolveCoreStatus(req as ExtendedSelectionRequest);
+      const isMyTurn = isDesignerTurn(core);
 
       if (!isMyTurn) continue;
       out.push({
         id: `turn-req-${req.id}`,
-        dotTone: req.status === 'preliminary' ? 'sky' : 'amber',
+        dotTone: core === 'published' ? 'sky' : 'amber',
         title: `${req.code} · ${req.title}`,
         detail:
-          req.status === 'preliminary'
-            ? 'Предварительный подбор готов — проверьте габариты и уточните напор'
-            : req.status === 'draft'
+          core === 'published'
+            ? 'Результат готов — примите его или верните с замечаниями'
+            : core === 'draft'
               ? `Черновик · ${req.items.length} поз. · можно отправить с неполными данными`
-              : 'Нужен ваш ответ по заявке',
+              : 'Инженер задал вопрос — ответьте в переписке',
         projectLabel: scope === 'all' ? proj?.shortName || proj?.name : undefined,
-        actionLabel: req.status === 'draft' ? 'Дополнить' : 'Открыть',
+        actionLabel: core === 'draft' ? 'Дополнить' : core === 'published' ? 'Принять результат' : 'Ответить',
         onAction: () => onOpenRequest(req.id, false),
-        onBeside: () => onOpenRequest(req.id, true),
       });
     }
 
@@ -120,7 +123,6 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
         projectLabel: scope === 'all' ? proj?.shortName || proj?.name : undefined,
         actionLabel: 'Ответить',
         onAction: () => onOpenThread(thread.id, false),
-        onBeside: () => onOpenThread(thread.id, true),
       });
     }
 
@@ -128,7 +130,7 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
   }, [scopedRequests, scopedThreads, projectById, scope, onOpenRequest, onOpenThread]);
 
   const draftRequests = useMemo(
-    () => scopedRequests.filter((r) => r.status === 'draft'),
+    () => scopedRequests.filter(isDraftRequest),
     [scopedRequests],
   );
 
@@ -259,15 +261,6 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
                       >
                         {item.actionLabel}
                       </button>
-                      <button
-                        type="button"
-                        onClick={item.onBeside}
-                        title="Открыть во второй панели рядом"
-                        aria-label={`Открыть рядом: ${item.title}`}
-                        className="p-1.5 text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--sel)] rounded cursor-pointer"
-                      >
-                        <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
                     </div>
                   </li>
                 ))}
@@ -365,7 +358,7 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
                     onClick={() => onOpenSection('projects')}
                     className="font-medium text-[var(--text)] hover:text-[var(--accent-text)] tabular-nums cursor-pointer"
                   >
-                    {projects.length} активных
+                    {projects.length} {pluralRu(projects.length, 'активный', 'активных', 'активных')}
                   </button>
                 </dd>
               </div>
@@ -380,7 +373,7 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
                     onClick={() => onOpenSection('calculations')}
                     className="font-medium text-[var(--text)] hover:text-[var(--accent-text)] tabular-nums cursor-pointer"
                   >
-                    {scopedCalcs.length} сохранённых
+                    {scopedCalcs.length} {pluralRu(scopedCalcs.length, 'сохранённый', 'сохранённых', 'сохранённых')}
                   </button>
                 </dd>
               </div>
@@ -420,7 +413,7 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
             <div className="pt-2 flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => onOpenSection('calculations', { beside: false })}
+                onClick={() => onOpenSection('calculations')}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border border-[var(--line-2)] bg-[var(--surface)] hover:bg-[var(--hover)] text-[var(--text)] cursor-pointer"
               >
                 <span>Расчёты ОВиК</span>
@@ -428,11 +421,11 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onOpenSection('selection', { beside: true })}
+                onClick={() => onOpenSection('selection')}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border border-[var(--line-2)] bg-[var(--surface)] hover:bg-[var(--hover)] text-[var(--text)] cursor-pointer"
               >
-                <Columns2 className="w-3 h-3" aria-hidden="true" />
-                <span>Подбор рядом</span>
+                <span>Подбор оборудования</span>
+                <ArrowRight className="w-3 h-3" aria-hidden="true" />
               </button>
             </div>
           </section>

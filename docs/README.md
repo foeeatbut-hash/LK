@@ -18,7 +18,9 @@
 | [lkin/plan.md](lkin/plan.md) | **План LKIN** по шагам со статусом |
 | [shared/integration.md](shared/integration.md) | Связь сторон: один сервер, кто чем владеет, общие статусы, события |
 | [../local/README.md](../local/README.md) | **Запуск LKOUT и LKIN на своём компьютере** (Windows, ярлыки) |
+| [test-profiles.md](test-profiles.md) | **Тестовые профили** для входа без приглашений: логины, пароли, как включить и выключить |
 | [lkout/run-local.md](lkout/run-local.md) | Запуск LKOUT на своём компьютере |
+| [lkout/messenger.md](lkout/messenger.md) | Мессенджер LKOUT: модель, правила синхронизации, состояния |
 | [../deploy/README.md](../deploy/README.md) | Установка обоих серверов на сервере ВЕЗА (Docker, инструкция администратора) |
 | [lkin/origin.md](lkin/origin.md) | Откуда взят код LKIN и что из Flux не перенесено |
 | [lkout/decisions.md](lkout/decisions.md) | Решения: модель обслуживания, проверка подборов, вход, метрики |

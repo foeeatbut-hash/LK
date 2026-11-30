@@ -8,7 +8,9 @@ export const RPC_NAMES = [
   'saveProjectSystems', 'archiveProject', 'transferProjectOrganization', 'deleteProject',
   'saveCalculation', 'applyCalculationToSystem', 'archiveCalculation',
   'detachCalculationFromChain', 'createRequestDraft', 'updateRequest', 'deleteRequest',
-  'sendMessage', 'markThreadRead', 'markNotificationRead', 'dismissNotification',
+  'sendMessage', 'markThreadRead', 'postChatMessage', 'fetchChatMessages',
+  'editChatMessage', 'deleteChatMessage', 'pinChatMessage', 'markChatRead', 'searchChat',
+  'fetchChatFile', 'fetchChatThreads', 'markNotificationRead', 'dismissNotification',
   'markAllNotificationsRead', 'listVisibleEvents', 'createRequirementFromCalc',
   'acceptSelectionVariant', 'updatePositionAccessories', 'reopenStaleRequirement',
   'splitPartialRequestSubmission',
@@ -18,6 +20,7 @@ export const RPC_NAMES = [
   'verifyInviteEmailCode', 'completeInviteRegistration', 'signInWithPassword', 'signOut',
   'requestPasswordReset', 'confirmPasswordReset', 'changePassword', 'updateMyProfile',
   'listMySessions', 'revokeOtherSessions',
+  'approveResult', 'returnResult',
 ] as const;
 
 export type RpcName = (typeof RPC_NAMES)[number];

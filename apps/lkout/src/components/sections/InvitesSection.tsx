@@ -55,7 +55,7 @@ export const InvitesSection: React.FC<InvitesSectionProps> = ({
 
   const [email, setEmail] = useState('');
   const [recipientName, setRecipientName] = useState('');
-  const [role, setRole] = useState<UserRole>(allowedRoles[0]);
+  const [role, setRole] = useState<UserRole>('designer_member');
   const [section, setSection] = useState<EngineeringSection>('ОВиК');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -336,20 +336,39 @@ export const InvitesSection: React.FC<InvitesSectionProps> = ({
                     {ROLE_TITLES[inv.role]}
                   </p>
                   <p className="text-[11px] text-[var(--text-3)]">
-                    Выдал(а): {inv.invitedByName} · действует до{' '}
-                    <span className="font-mono-tech">{formatShortDateRu(inv.expiresAt)}</span>
+                    Выдал(а): {inv.invitedByName} ·{' '}
+                    {inv.status === 'used' ? (
+                      <>
+                        использована{' '}
+                        <span className="font-mono-tech">{formatShortDateRu(inv.usedAt ?? inv.expiresAt)}</span>
+                      </>
+                    ) : inv.status === 'revoked' ? (
+                      'отозвана'
+                    ) : (
+                      <>
+                        {inv.status === 'expired' ? 'истекла' : 'действует до'}{' '}
+                        <span className="font-mono-tech">{formatShortDateRu(inv.expiresAt)}</span>
+                      </>
+                    )}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {inv.status === 'active' && (
                   <button
                     type="button"
-                    onClick={() => onOpenInviteLink(inv.token)}
+                    title="Откроет страницу приглашения; вы выйдете из своей учётной записи"
+                    onClick={() => {
+                      if (window.confirm('Предпросмотр приглашения завершит ваш текущий вход. Продолжить?')) {
+                        onOpenInviteLink(inv.token);
+                      }
+                    }}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[var(--accent-text)] bg-[var(--accent-soft)] hover:bg-[var(--sel)] rounded-md cursor-pointer whitespace-nowrap"
                   >
                     <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Открыть ссылку</span>
                   </button>
+                  )}
 
                   {inv.status === 'active' ? (
                     <>
@@ -374,7 +393,7 @@ export const InvitesSection: React.FC<InvitesSectionProps> = ({
                         <XCircle className="w-4 h-4" aria-hidden="true" />
                       </button>
                     </>
-                  ) : (
+                  ) : inv.status === 'used' ? null : (
                     <button
                       type="button"
                       onClick={() => void handleReissue(inv.id)}

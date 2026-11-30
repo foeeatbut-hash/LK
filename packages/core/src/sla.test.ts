@@ -141,3 +141,18 @@ test('пояс проектировщика: Новосибирск, Хабар�
   assert.deepEqual([late.date, late.time], ['2026-12-01', '05:00']);
   assert.equal(toZone(t, 'Europe/Kaliningrad').diffFromMoscowHours, -1);
 });
+
+test('просроченный этап: срок — момент исчерпания бюджета (в прошлом), а не следующее окно', () => {
+  // Принята во вторник 01.12 в 09:00; бюджет результата — 2 рабочих дня (18 ч), календарь пустой.
+  const hist: StatusEntry[] = [
+    { at: msk('2026-12-01 08:30'), status: 'submitted' },
+    { at: msk('2026-12-01 09:00'), status: 'accepted' },
+  ];
+  const now = msk('2026-12-03 23:00');
+  const r = evaluateSla(hist, now, { holidays: [], workdays: [] }).result;
+  assert.equal(r.state, 'running');
+  assert.equal(r.band, 'red');
+  assert.ok(r.deadline !== null && r.deadline < now, 'срок просроченного этапа в прошлом');
+  // 01.12: 9:00–17:00 = 8 ч, 02.12: 9 ч, всего 17 ч; остаётся 1 ч — 03.12 с 8:00 до 9:00
+  assert.equal(r.deadline, msk('2026-12-03 09:00'));
+});

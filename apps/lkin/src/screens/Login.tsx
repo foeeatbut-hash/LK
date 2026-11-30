@@ -6,6 +6,8 @@ import { setAuthToken, markSessionEstablished } from '../config/env';
 import OwnerSetup, { useOwnerSetupNeeded } from '../components/OwnerLogin';
 import LoginFrame from '../components/auth/LoginFrame';
 import LoginForm, { type LoginFormValues } from '../components/auth/LoginForm';
+import TestProfilesPanel from '../components/auth/TestProfilesPanel';
+import TestModeMark from '../components/shell/TestModeMark';
 
 interface LoginProps {
   onConfigureDatabase?: () => void;
@@ -72,8 +74,9 @@ export default function Login({ onConfigureDatabase }: LoginProps) {
   };
 
   return (
-    <LoginFrame theme={theme} onToggleTheme={toggleTheme} title="Flux" version={__APP_VERSION__} error={error}>
+    <LoginFrame theme={theme} onToggleTheme={toggleTheme} title="Flux" version={__APP_VERSION__} error={error} titleExtra={<TestModeMark />}>
       <LoginForm initialLogin={savedLogin} initialRemember={remembered} busy={isLoading} onSubmit={values => void handleLogin(values)} />
+      <TestProfilesPanel busy={isLoading} onPick={p => void handleLogin({ login: p.symbol, password: p.password, remember: false })} />
       {/* Владельца ещё нет: создание владельца — под формой входа, а не вместо неё,
           чтобы сотрудники уже заведённой базы входили как обычно */}
       {setupNeeded && <div className="mt-5 pt-4 border-t border-slate-200 dark:border-slate-800"><OwnerSetup /></div>}

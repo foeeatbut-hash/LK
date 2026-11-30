@@ -1,9 +1,10 @@
+import { REQUEST_EXTERNAL_LABELS } from '@veza/core';
+import { resolveCoreStatus, type ExtendedSelectionRequest } from '../sections/DesignerRequestFlow';
 import React from 'react';
 import {
   ArrowRight,
   Calculator,
   CircleDashed,
-  Columns2,
   FilePenLine,
   FolderKanban,
   Plus,
@@ -78,17 +79,7 @@ export const SectionDropdownMenu: React.FC<SectionDropdownMenuProps> = ({
       {/* Header showing bound project context */}
       <div className="px-3.5 py-2 bg-[var(--side)] border-b border-[var(--line)] flex items-center justify-between gap-2 text-[11px] text-[var(--text-3)]">
         <span className="truncate">Контекст: {projectLabel}</span>
-        <button
-          type="button"
-          onClick={() => {
-            onClose();
-            onOpenSection(section, { beside: true });
-          }}
-          className="inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Columns2 className="w-3 h-3" aria-hidden="true" />
-          <span>Рядом</span>
-        </button>
+        <span className="whitespace-nowrap shrink-0">Shift+клик — рядом</span>
       </div>
 
       {section === 'projects' && (
@@ -330,13 +321,7 @@ export const SectionDropdownMenu: React.FC<SectionDropdownMenuProps> = ({
                       {r.title}
                     </p>
                     <p className="text-[11px] text-[var(--text-3)]">
-                      {r.status === 'draft'
-                        ? 'Черновик'
-                        : r.status === 'preliminary'
-                          ? 'Предварительный подбор'
-                          : r.status === 'exact_review'
-                            ? 'На проверке инженера'
-                            : 'Готово ТКП'}{' '}
+                      {REQUEST_EXTERNAL_LABELS[resolveCoreStatus(r as ExtendedSelectionRequest)]}{' '}
                       · {r.items.length} поз.
                     </p>
                   </div>

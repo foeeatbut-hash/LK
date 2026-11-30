@@ -58,6 +58,10 @@ model Project {
   status      String   @default("ACTIVE")
   /// Служебный проект: общий диск. В списке проектов не показывается
   system      Boolean  @default(false)
+  origin          String   @default("internal")
+  externalId      String?  @unique
+  externalOrgId   String?
+  externalOrgName String?
   createdAt   DateTime @default(now())
 
   folders          Folder[]
@@ -673,15 +677,41 @@ model ChatGroup {
   projectId   String?
   project     Project?      @relation("ProjectGroups", fields: [projectId], references: [id], onDelete: Cascade)
   members     User[]        @relation("GroupMembers")
+  kind        String        @default("group")
   messages    ChatMessage[] @relation("GroupMessages")
+  topics      ChatTopic[]   @relation("GroupTopics")
   createdAt   DateTime      @default(now())
 }
 
+
+model ChatTopic {
+  id            String        @id @default(uuid())
+  groupId       String
+  group         ChatGroup     @relation("GroupTopics", fields: [groupId], references: [id], onDelete: Cascade)
+  kind          String
+  departmentId  String?
+  requestId     String?
+  requestNumber Int?
+  title         String
+  hashtag       String
+  visibility    String        @default("veza_only")
+  closedAt      DateTime?
+  order         Int           @default(0)
+  createdAt     DateTime      @default(now())
+  messages      ChatMessage[] @relation("TopicMessages")
+
+  @@unique([groupId, hashtag])
+  @@index([groupId, order])
+  @@index([requestId])
+}
 model ChatMessage {
   id              String            @id @default(uuid())
   content         String
   guideRequest    Boolean           @default(false)
   createdAt       DateTime          @default(now())
+  topicId         String?
+  topic           ChatTopic?        @relation("TopicMessages", fields: [topicId], references: [id], onDelete: SetNull)
+  internal        Boolean           @default(false)
   senderId        String
   sender          User              @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
   receiverId      String?
@@ -2536,4 +2566,212 @@ model ModuleReview {
 
   @@unique([moduleId, userId])
   @@index([moduleId])
+}
+
+// ── Тегирование: правила присвоения тегов (docs/lkin/tagging.md) ─────────────
+// Схемы и справочники принадлежат «Тегированию»; позиции стенда, псевдонимы и
+// счётчики — общие с будущим контрактом для «Тегов» (раздел 12 документа).
+
+/// Схема тегов: библиотечная (projectId пусто) или проектная
+model TagScheme {
+  id          String   @id @default(uuid())
+  projectId   String?
+  code        String
+  name        String
+  objectType  String   @default("")
+  /// Базовая схема, на которой построена эта (наследование)
+  extendsId   String?
+  /// JSON: наложение на базовую схему
+  overlayJson String   @default("{}")
+  archived    Boolean  @default(false)
+  /// Целая версия записи для оптимистичной блокировки
+  rev         Int      @default(1)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  @@unique([projectId, code])
+  @@index([projectId])
+}
+
+/// Версия схемы: черновик правят, опубликованную — нет
+model TagSchemeVersion {
+  id             String    @id @default(uuid())
+  schemeId       String
+  /// Семантический номер 1.2.0
+  version        String
+  /// draft | published | archived
+  status         String    @default("draft")
+  /// JSON: SchemeDef
+  definitionJson String    @default("{}")
+  changelog      String    @default("")
+  /// Номер решения об утверждении (владелец)
+  approvalRef    String    @default("")
+  checksum       String    @default("")
+  rev            Int       @default(1)
+  createdById    String?
+  publishedById  String?
+  publishedAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+
+  @@unique([schemeId, version])
+  @@index([schemeId, status])
+}
+
+/// Справочник (классификатор): библиотечный или проектный
+model TagDict {
+  id        String   @id @default(uuid())
+  projectId String?
+  code      String
+  name      String
+  /// Справочник приложен не целиком: пользователь загружает его сам
+  external  Boolean  @default(false)
+  rev       Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@unique([projectId, code])
+  @@index([projectId])
+}
+
+model TagDictItem {
+  id          String  @id @default(uuid())
+  dictId      String
+  code        String
+  name        String  @default("")
+  nameEn      String  @default("")
+  parentCode  String  @default("")
+  groupName   String  @default("")
+  validFrom   String  @default("")
+  validTo     String  @default("")
+  /// active | deprecated | retired
+  status      String  @default("active")
+  /// JSON: список прежних написаний
+  aliasesJson String  @default("[]")
+  replacedBy  String  @default("")
+  sort        Int     @default(0)
+
+  @@unique([dictId, code])
+  @@index([dictId])
+}
+
+/// Привязка проекта к схеме по типу объекта и дисциплине
+model TagBinding {
+  id            String  @id @default(uuid())
+  projectId     String
+  objectType    String
+  discipline    String  @default("")
+  schemeId      String
+  /// Закреплённая версия; пусто — последняя опубликованная
+  pinnedVersion String  @default("")
+  isDefault     Boolean @default(false)
+
+  @@unique([projectId, objectType, discipline])
+  @@index([projectId])
+}
+
+/// Позиция стенда: тестовые позиции и ввоз из файла для проверки правил.
+/// Повторы тега здесь допустимы — стенд нужен, чтобы их увидеть
+model TagSandboxItem {
+  id            String   @id @default(uuid())
+  projectId     String
+  objectType    String   @default("")
+  schemeId      String?
+  schemeVersion String   @default("")
+  attrsJson     String   @default("{}")
+  valuesJson    String   @default("{}")
+  tag           String   @default("")
+  tagKey        String   @default("")
+  parentId      String?
+  /// draft | active | frozen | issued | retired
+  status        String   @default("active")
+  /// JSON: исключение (TagOverride) или пусто
+  overrideJson  String   @default("")
+  /// Сколько выпущенных документов ссылаются на позицию
+  docs          Int      @default(0)
+  rev           Int      @default(1)
+  createdById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
+
+  @@index([projectId])
+  @@index([projectId, tagKey])
+}
+
+/// «Старый тег → новый»: поиск по прежнему имени и занятость старого имени
+model TagAlias {
+  id          String   @id @default(uuid())
+  projectId   String
+  /// sandbox | registry
+  source      String   @default("sandbox")
+  itemId      String
+  oldCode     String
+  oldKey      String
+  newCode     String
+  /// renamed | kept-alias
+  kind        String   @default("renamed")
+  migrationId String?
+  createdAt   DateTime @default(now())
+
+  @@index([projectId, oldKey])
+  @@index([itemId])
+}
+
+/// Счётчик номеров по области: выдаёт только сервер, условным обновлением
+model TagCounter {
+  id           String   @id @default(uuid())
+  projectId    String
+  scopeKey     String
+  next         Int      @default(1)
+  /// JSON: резервы [{from,to,owner}]
+  reservedJson String   @default("[]")
+  rev          Int      @default(1)
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  @@unique([projectId, scopeKey])
+}
+
+/// Прогон миграции между версиями схемы
+model TagMigration {
+  id          String    @id @default(uuid())
+  projectId   String
+  schemeId    String
+  fromVersion String
+  toVersion   String
+  /// sandbox | registry
+  source      String    @default("sandbox")
+  /// planned | applied | rolledback
+  status      String    @default("planned")
+  /// JSON: параметры расчёта (карты, решения)
+  optionsJson String    @default("{}")
+  /// JSON: итог расчёта (строки плана)
+  planJson    String    @default("{}")
+  summaryJson String    @default("{}")
+  createdById String?
+  appliedById String?
+  appliedAt   DateTime?
+  rolledBackAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([projectId, createdAt])
+}
+
+/// История позиции стенда: дописывается, не правится
+model TagHistory {
+  id          String   @id @default(uuid())
+  projectId   String
+  itemId      String
+  at          DateTime @default(now())
+  userId      String?
+  userName    String   @default("")
+  /// created | changed | override | override-removed | frozen | migrated | rolledback | deleted
+  kind        String
+  beforeJson  String   @default("")
+  afterJson   String   @default("")
+  reason      String   @default("")
+  migrationId String?
+
+  @@index([itemId, at])
+  @@index([projectId, at])
 }

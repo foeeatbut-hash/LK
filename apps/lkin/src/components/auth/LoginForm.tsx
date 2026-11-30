@@ -97,7 +97,7 @@ export default function LoginForm({ initialLogin = '', initialRemember = false, 
               id="submit-button"
               type="submit"
               disabled={busy}
-              className="w-full h-11 bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-850 disabled:bg-emerald-800/50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-lg shadow-md hover:shadow-lg transition-ui flex items-center justify-center gap-2 cursor-pointer mt-6"
+              className="w-full h-11 bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-850 disabled:bg-emerald-800/50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-lg shadow-sm hover:shadow-md transition-ui flex items-center justify-center gap-2 cursor-pointer mt-6"
             >
               {busy ? (
                 <>

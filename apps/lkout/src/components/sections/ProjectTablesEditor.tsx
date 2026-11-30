@@ -19,6 +19,7 @@ import {
   SAMPLE_EXCEL_SYSTEMS_TSV,
   SYSTEM_KIND_LABELS,
 } from '../../utils/projectData';
+import { ModalRoot } from '../ModalRoot';
 
 /* ──────────────────────────────────────────────────────────────────────────
  * Shared Excel Paste Modal (TSV / CSV clipboard import with live preview)
@@ -68,11 +69,8 @@ const ExcelPasteModal: React.FC<ExcelPasteModalProps> = ({
   };
 
   return (
-    <div
+    <ModalRoot onClose={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
     >
       <div
         role="dialog"
@@ -209,7 +207,7 @@ const ExcelPasteModal: React.FC<ExcelPasteModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </ModalRoot>
   );
 };
 

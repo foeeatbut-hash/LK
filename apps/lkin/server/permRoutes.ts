@@ -7,6 +7,7 @@
  * тегов и ручным снятием конфликта.
  */
 import { VDR_PERM_RULES } from './vdrPermissions.js';
+import { TAGGING_PERM_RULES } from './taggingPermissions.js';
 
 export type PermRequirement = { perm: string; title: string };
 export type PermRule = PermRequirement & {
@@ -54,6 +55,7 @@ export const PERM_ROUTES: PermRule[] = [
   { method: /^DELETE$/, path: /^\/api\/(files|folders)(?:\/|$)/, perm: 'files.delete', title: 'Удаление файлов и папок' },
   { method: /^(POST|PUT|DELETE)$/, path: /^\/api\/settings\/(procurement_stages|procurement_templates|stage_templates)/,
     perm: 'procurement.setup', title: 'Настройка этапов закупки' },
+  ...TAGGING_PERM_RULES, // Тегирование: таблица в server/taggingPermissions.ts
   ...VDR_PERM_RULES, // ВДР: таблица в server/vdrPermissions.ts — её же читает проверка прав
   // Каталог правят немногие, а учится он у всех: запомненный выбор подбора —
   // побочный продукт работы в Конструкторе, а не правка справочника
