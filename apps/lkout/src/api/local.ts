@@ -1339,6 +1339,21 @@ export async function createRequestDraft(
   });
 }
 
+// Поля заявки, которые меняет только сервер (сотрудники, срок, результат). Клиентская копия их не задаёт.
+const SERVER_MANAGED_REQUEST_FIELDS = [
+  'coreStatus',
+  'statusHistory',
+  'settingsSnapshot',
+  'assignedStaffId',
+  'assignedStaffName',
+  'resultVersions',
+  'approvedVersion',
+  'closeReason',
+  'submittedAt',
+  'submittedBy',
+  'staleAfterResult',
+] as const;
+
 export async function updateRequest(
   updated: SelectionRequest,
   actor?: UserProfile,
@@ -1357,22 +1372,37 @@ export async function updateRequest(
       throw new ApiError('FORBIDDEN', 'Нет прав на изменение этой заявки.');
     }
 
-    const statusChanged = prev.status !== updated.status;
-    const next: SelectionRequest = {
+    // Статус, срок, назначение, версии результата и снимок настроек ведёт сервер. Браузер
+    // присылает свою копию заявки, и она может быть устаревшей или подделанной: берём из
+    // неё только то, что проектировщик правит сам (название, позиции, примечание, проект).
+    const prevRaw = prev as SelectionRequest & Record<string, unknown>;
+    const isDraft = (prevRaw.coreStatus ?? prev.status) === 'draft';
+    const SUBMIT_TARGETS = ['draft', 'preliminary', 'exact_review', 'submitted', 'pending_confirmation'];
+    const requestedStatus = isDraft && SUBMIT_TARGETS.includes(updated.status as string) ? updated.status : prev.status;
+    const statusChanged = prev.status !== requestedStatus;
+    const next = {
       ...updated,
+      status: requestedStatus,
       updatedAt: new Date().toISOString(),
       revision: statusChanged ? (prev.revision ?? 1) + 1 : prev.revision ?? 1,
-      turn:
-        updated.status === 'exact_review'
+      turn: isDraft
+        ? requestedStatus === 'exact_review'
           ? 'veza'
-          : updated.status === 'preliminary'
+          : requestedStatus === 'preliminary'
             ? isVezaStaff(user)
               ? 'designer'
               : 'veza'
-            : updated.status === 'draft'
+            : requestedStatus === 'draft'
               ? 'designer'
-              : 'none',
-    };
+              : 'veza'
+        : prev.turn,
+      dueAt: prev.dueAt,
+    } as SelectionRequest & Record<string, unknown>;
+    for (const key of SERVER_MANAGED_REQUEST_FIELDS) {
+      if (key in prevRaw) next[key] = prevRaw[key];
+      else delete next[key];
+    }
+    if (!isDraft && updated.projectId !== prev.projectId) next.projectId = prev.projectId;
 
     db.requests[idx] = next;
 
@@ -1410,6 +1440,10 @@ export async function deleteRequest(
     const proj = findProject(existing.projectId);
     if (!can(user, 'request:write', proj)) {
       throw new ApiError('FORBIDDEN', 'Нет прав на удаление заявки.');
+    }
+    const existingStatus = (existing as SelectionRequest & { coreStatus?: string }).coreStatus ?? existing.status;
+    if (existingStatus !== 'draft') {
+      throw new ApiError('VALIDATION', 'Удалить можно только черновик. Отправленная заявка остаётся в журнале ВЕЗА.');
     }
 
     db.requests.splice(idx, 1);

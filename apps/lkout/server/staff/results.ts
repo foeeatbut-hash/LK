@@ -6,7 +6,13 @@ import { normalizePositionStatus, type StaffPositionRecord } from './positions';
 export function collectResultPositions(requestId: string): ResultPosition[] {
   const db = getDb();
   const positions = (db.positions as StaffPositionRecord[]).filter((p) => p.requestId === requestId);
-  return positions.map((p): ResultPosition => {
+  // Позиции, которые автопроверка пропустила без инженера (`auto_ok`, `auto_warn`), в версию
+  // не входят: они остаются «предварительными» и не должны блокировать приёмку как «ждут ответа».
+  const inResult = positions.filter((p) => {
+    const st = normalizePositionStatus(p);
+    return st !== 'auto_ok' && st !== 'auto_warn';
+  });
+  return inResult.map((p): ResultPosition => {
     const st = normalizePositionStatus(p);
     if (st === 'verified' || st === 'corrected' || st === 'rejected') {
       return {

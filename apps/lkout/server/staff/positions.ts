@@ -17,6 +17,7 @@ import {
 import { getDb } from '../../src/api/mockDb';
 import type { EquipmentPosition } from '../../src/types/domain';
 import type { RequestEquipmentItem, SelectionRequest } from '../../src/types/hvac';
+import { normalizeRequestStatus, type StaffRequestRecord } from './requests';
 import { readStaffJson, recordStaffEvent, sendStaffJson, toCoreRole, type StaffActor, type StaffContext } from './events';
 
 export interface PositionDecisionDiffItem {
@@ -264,6 +265,36 @@ export async function handleStaffPositions(
   const nowIso = new Date(ctx.now ? ctx.now() : Date.now()).toISOString();
   const state = toCorePositionState(pos);
 
+  // Проверять позиции можно, пока заявка в работе ВЕЗА (принята, возвращена, ждёт ответа
+  // или опубликована); закрытая, принятая и неотправленная — только чтение.
+  const parent = (db.requests as StaffRequestRecord[]).find((r) => r.id === pos.requestId);
+  if (parent) {
+    const parentStatus = normalizeRequestStatus(parent);
+    if (parentStatus === 'draft' || parentStatus === 'pending_confirmation' || parentStatus === 'closed' || parentStatus === 'approved') {
+      sendStaffJson(res, 409, {
+        ok: false,
+        code: 'TRANSITION',
+        message: 'Заявка сейчас закрыта для проверки позиций.',
+      });
+      return;
+    }
+  }
+  // Чужую позицию в проверке решает тот, кто её взял, или координатор.
+  if (
+    action === 'decide' &&
+    coreRole === 'engineer' &&
+    state.status === 'in_review' &&
+    pos.takenByStaffId &&
+    pos.takenByStaffId !== actor.staffId
+  ) {
+    sendStaffJson(res, 403, {
+      ok: false,
+      code: 'FORBIDDEN',
+      message: `Позицию проверяет ${pos.takenByStaffName ?? 'другой сотрудник'}. Решение — за ним или за координатором.`,
+    });
+    return;
+  }
+
   if (action === 'take') {
     const tr = applyPositionTransition(state, {
       to: 'in_review',
@@ -294,6 +325,7 @@ export async function handleStaffPositions(
     diff?: PositionDecisionDiffItem[];
     reason?: string;
     whatToDo?: string;
+    resultVersion?: string;
   }>(req, res);
   if (!body) return;
 
@@ -303,10 +335,34 @@ export async function handleStaffPositions(
     return;
   }
 
-  const diffText =
-    Array.isArray(body.diff) && body.diff.length > 0
-      ? body.diff.map((d) => `${d.field}: ${d.was} → ${d.now}`).join('; ')
-      : '';
+  // Разница — список строк «параметр, было, стало»; всё остальное отсекаем до записи.
+  let diff: PositionDecisionDiffItem[] | undefined;
+  if (body.diff !== undefined) {
+    const valid =
+      Array.isArray(body.diff) &&
+      body.diff.length <= 50 &&
+      body.diff.every(
+        (d) =>
+          d !== null &&
+          typeof d === 'object' &&
+          typeof d.field === 'string' &&
+          d.field.trim() !== '' &&
+          typeof d.was === 'string' &&
+          typeof d.now === 'string',
+      );
+    if (!valid) {
+      sendStaffJson(res, 400, { ok: false, code: 'VALIDATION', message: 'Разница задана неверно: нужны строки «параметр, было, стало».' });
+      return;
+    }
+    diff = body.diff.map((d) => ({ field: d.field.trim(), was: d.was, now: d.now }));
+  }
+  for (const [label, value] of [['Причина', body.reason], ['Что сделать', body.whatToDo]] as const) {
+    if (value !== undefined && (typeof value !== 'string' || value.length > 1000)) {
+      sendStaffJson(res, 400, { ok: false, code: 'VALIDATION', message: `${label}: не длиннее 1000 знаков.` });
+      return;
+    }
+  }
+  const diffText = diff && diff.length > 0 ? diff.map((d) => `${d.field}: ${d.was} → ${d.now}`).join('; ') : '';
   const tr = applyPositionTransition(state, {
     to: decision,
     actor: { id: actor.staffId, role: coreRole },
@@ -315,6 +371,7 @@ export async function handleStaffPositions(
     reason: body.reason,
     action: body.whatToDo,
     resolutionLevel: 'engineer',
+    ...(typeof body.resultVersion === 'string' ? { resultVersion: body.resultVersion } : {}),
   });
   if (!tr.ok) {
     const isValidation = tr.code === 'diff_required' || tr.code === 'reason_required' || tr.code === 'action_required';
@@ -334,9 +391,9 @@ export async function handleStaffPositions(
   pos.staffDecision = {
     decision,
     ...(body.variant !== undefined ? { variant: body.variant } : {}),
-    ...(Array.isArray(body.diff) ? { diff: body.diff } : {}),
-    ...(body.reason ? { reason: body.reason } : {}),
-    ...(body.whatToDo ? { whatToDo: body.whatToDo } : {}),
+    ...(diff ? { diff } : {}),
+    ...(body.reason ? { reason: body.reason.trim() } : {}),
+    ...(body.whatToDo ? { whatToDo: body.whatToDo.trim() } : {}),
     decidedBy: actor.staffId,
     decidedByName: actor.name,
     decidedAt: nowIso,

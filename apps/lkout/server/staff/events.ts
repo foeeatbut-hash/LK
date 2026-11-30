@@ -100,6 +100,26 @@ function toAuditEntityKind(kind: DomainEvent['subject']['kind']): AuditEvent['en
   }
 }
 
+// Профиль сотрудника для записи в журнал (в базе пользователей кабинета его нет).
+export function staffAuditProfile(actor: StaffActor, role: Role): UserProfile {
+  return {
+    id: actor.staffId,
+    name: actor.name,
+    initials:
+      actor.name
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((p) => p[0] ?? '')
+        .join('')
+        .toUpperCase() || 'В',
+    email: 'staff@veza.local',
+    role: toAuditRole(role),
+    roleLabel: actor.name,
+    orgId: 'org-veza',
+    orgName: 'ООО «ВЕЗА»',
+  };
+}
+
 export function recordStaffEvent(
   ctx: StaffContext,
   event: DomainEvent,

@@ -35,7 +35,14 @@ import { EmailCodeGuard, LoginRateLimiter, PasswordResetTokenStore } from './aut
 import { RepLinkStore } from './repLinks';
 import { PortalSettingsStore } from './staff/settings';
 import { handleStaffRoutes } from './staff/routes';
-import { onDesignerRepliedToThread, onDesignerRequestSubmitted, type StaffRequestRecord } from './staff/requests';
+import {
+  checkSubmissionLimits,
+  isSubmittedLikeStatus,
+  normalizeRequestStatus,
+  onDesignerRepliedToThread,
+  onDesignerRequestSubmitted,
+  type StaffRequestRecord,
+} from './staff/requests';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const DATA_DIR = path.resolve(process.env.LK_DATA_DIR ?? path.join(ROOT, 'data'));
@@ -421,13 +428,42 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, name: string
   const session = sessionUser(req);
   const db = getDb();
   db.currentUserId = session?.userId ?? null;
-  // Пока доступ пользователя в статусе pending, отправка заявки переводит её в pending_confirmation (R04).
+  // Отправка = переход из черновика в любой «отправленный» статус. Правка уже отправленной заявки
+  // отправкой не считается: иначе каждая правка заново гоняла бы проверку позиций.
+  let submitIds: string[] = [];
   if (name === 'updateRequest' && session?.userId) {
-    const u = db.users.find((item) => item.id === session.userId) as (UserProfile & { accessStatus?: string }) | undefined;
-    const reqObj = args[0] as { status?: string } | undefined;
-    if (u?.accessStatus === 'pending' && reqObj && (reqObj.status === 'submitted' || reqObj.status === 'sent' || reqObj.status === 'exact_review')) {
-      reqObj.status = 'pending_confirmation';
+    const reqObj = args[0] as { id?: string; status?: string; items?: unknown[] } | undefined;
+    const prev = reqObj?.id ? (db.requests as StaffRequestRecord[]).find((r) => r.id === reqObj.id) : undefined;
+    if (reqObj && prev && normalizeRequestStatus(prev) === 'draft' && isSubmittedLikeStatus(reqObj.status)) {
+      const limit = checkSubmissionLimits(prev, session.userId, staffCtx, Array.isArray(reqObj.items) ? reqObj.items.length : prev.items.length);
+      if (!limit.ok) {
+        db.currentUserId = null;
+        sendJson(res, 400, { ok: false, code: 'LIMIT', message: limit.message });
+        return;
+      }
+      submitIds = [prev.id];
     }
+  }
+  if (name === 'splitPartialRequestSubmission' && session?.userId) {
+    const params = args[0] as { sourceRequestId?: string; selectedItemIds?: unknown[] } | undefined;
+    const src = params?.sourceRequestId ? (db.requests as StaffRequestRecord[]).find((r) => r.id === params.sourceRequestId) : undefined;
+    if (src && normalizeRequestStatus(src) === 'draft') {
+      const count = Array.isArray(params?.selectedItemIds) ? params.selectedItemIds.length : 0;
+      const limit = checkSubmissionLimits(src, session.userId, staffCtx, count);
+      if (!limit.ok) {
+        db.currentUserId = null;
+        sendJson(res, 400, { ok: false, code: 'LIMIT', message: limit.message });
+        return;
+      }
+    }
+  }
+  // Пока доступ пользователя в статусе pending, отправка заявки переводит её в pending_confirmation (R04).
+  const pendingUser = session?.userId
+    ? (db.users.find((item) => item.id === session.userId) as (UserProfile & { accessStatus?: string }) | undefined)
+    : undefined;
+  if (name === 'updateRequest' && pendingUser?.accessStatus === 'pending') {
+    const reqObj = args[0] as { status?: string } | undefined;
+    if (reqObj && submitIds.length > 0 && reqObj.status !== 'pending_confirmation') reqObj.status = 'pending_confirmation';
   }
 
   // Правила кабинета не ждут ни таймеров, ни ввода-вывода: вызов вместе
@@ -470,16 +506,31 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, name: string
       loginLimiter.recordFailure(emailArg, remoteIp);
     }
   }
-  if (outcome.ok && name === 'updateRequest' && session?.userId) {
-    const updatedReq = outcome.value as StaffRequestRecord | undefined;
-    if (updatedReq && ((updatedReq.status as string) === 'submitted' || (updatedReq.status as string) === 'pending_confirmation')) {
-      const liveReq = (getDb().requests as StaffRequestRecord[]).find((r) => r.id === updatedReq.id);
-      if (liveReq) {
-        const subCheck = onDesignerRequestSubmitted(liveReq, session.userId, staffCtx);
-        if (!subCheck.ok) {
-          sendJson(res, 400, { ok: false, code: 'LIMIT', message: subCheck.message }, headers);
-          return;
-        }
+  if (outcome.ok && name === 'updateRequest' && session?.userId && submitIds.length > 0) {
+    const liveReq = (getDb().requests as StaffRequestRecord[]).find((r) => r.id === submitIds[0]);
+    if (liveReq && isSubmittedLikeStatus(liveReq.status as string)) {
+      const subCheck = onDesignerRequestSubmitted(liveReq, session.userId, staffCtx);
+      if (!subCheck.ok) {
+        // Лимит проверен до записи; сюда попадаем только при гонке. Возвращаем черновик.
+        liveReq.status = 'draft';
+        liveReq.turn = 'designer';
+        sendJson(res, 400, { ok: false, code: 'LIMIT', message: subCheck.message }, headers);
+        return;
+      }
+      outcome = { ok: true, value: JSON.parse(JSON.stringify(liveReq)) };
+    }
+  }
+  if (outcome.ok && name === 'splitPartialRequestSubmission' && session?.userId) {
+    const result = outcome.value as { submitted?: { id: string }; remaining?: { id: string } | null } | undefined;
+    const liveReq = result?.submitted ? (getDb().requests as StaffRequestRecord[]).find((r) => r.id === result.submitted!.id) : undefined;
+    if (liveReq && isSubmittedLikeStatus(liveReq.status as string)) {
+      if (pendingUser?.accessStatus === 'pending') liveReq.status = 'pending_confirmation' as never;
+      const subCheck = onDesignerRequestSubmitted(liveReq, session.userId, staffCtx);
+      if (subCheck.ok) {
+        outcome = {
+          ok: true,
+          value: { ...result, submitted: JSON.parse(JSON.stringify(liveReq)) },
+        };
       }
     }
   }
@@ -805,159 +856,10 @@ async function handlePublicRepLinks(req: IncomingMessage, res: ServerResponse, p
   sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'Нет такого адреса.' });
 }
 
-async function handleStaffRepLinks(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
-  const verified = requireService('lkin_to_lkout', serviceKeyStore, req, res);
-  if (!verified) return;
-  if (verified.actor.kind !== 'staff') {
-    sendJson(res, 403, { ok: false, code: 'FORBIDDEN', message: 'Доступно только сотрудникам ВЕЗА.' });
-    return;
-  }
-  if (pathname === '/api/staff/rep-links' && req.method === 'GET') {
-    sendJson(res, 200, { ok: true, links: repLinkStore.listLinks() });
-    return;
-  }
-  if (pathname === '/api/staff/rep-links' && req.method === 'POST') {
-    if (!['representative', 'coordinator', 'admin'].includes(verified.actor.role)) {
-      sendJson(res, 403, { ok: false, code: 'FORBIDDEN', message: 'Создавать ссылки может представитель или координатор.' });
-      return;
-    }
-    let body: { region?: string; orgHint?: string; expiresInDays?: number };
-    try {
-      body = JSON.parse(await readBody(req)) as typeof body;
-    } catch {
-      sendJson(res, 400, { ok: false, code: 'VALIDATION', message: 'Неверный формат запроса.' });
-      return;
-    }
-    const link = repLinkStore.createLink({
-      staffId: verified.actor.staffId,
-      staffName: verified.actor.name,
-      region: body.region ?? 'РФ',
-      orgHint: body.orgHint,
-      expiresInDays: body.expiresInDays,
-    });
-    sendJson(res, 200, { ok: true, link });
-    return;
-  }
-  const delMatch = pathname.match(/^\/api\/staff\/rep-links\/([^/]+)$/);
-  if (delMatch && req.method === 'DELETE') {
-    const revoked = repLinkStore.revokeLink(decodeURIComponent(delMatch[1]));
-    if (!revoked) {
-      sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'Ссылка не найдена.' });
-      return;
-    }
-    sendJson(res, 200, { ok: true, link: revoked });
-    return;
-  }
-  sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'Нет такого адреса.' });
-}
-
-async function handleStaffAccess(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
-  const verified = requireService('lkin_to_lkout', serviceKeyStore, req, res);
-  if (!verified) return;
-  if (verified.actor.kind !== 'staff') {
-    sendJson(res, 403, { ok: false, code: 'FORBIDDEN', message: 'Доступно только сотрудникам ВЕЗА.' });
-    return;
-  }
-  if (url.pathname === '/api/staff/access' && req.method === 'GET') {
-    const status = url.searchParams.get('status') as 'pending' | 'confirmed' | 'rejected' | null;
-    sendJson(res, 200, { ok: true, applications: repLinkStore.listApplications(status || undefined) });
-    return;
-  }
-  const match = url.pathname.match(/^\/api\/staff\/access\/([^/]+)\/(confirm|reject)$/);
-  if (!match || req.method !== 'POST') {
-    sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'Нет такого адреса.' });
-    return;
-  }
-  const userId = decodeURIComponent(match[1]);
-  const action = match[2];
-  const db = getDb();
-  const user = db.users.find((u) => u.id === userId) as (UserProfile & { accessStatus?: string }) | undefined;
-  if (!user) {
-    sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'Пользователь не найден.' });
-    return;
-  }
-  let body: { orgId?: string; newOrg?: { name: string; city: string }; crmId?: string; reason?: string } = {};
-  try {
-    const raw = await readBody(req);
-    if (raw) body = JSON.parse(raw) as typeof body;
-  } catch {
-    sendJson(res, 400, { ok: false, code: 'VALIDATION', message: 'Неверный формат запроса.' });
-    return;
-  }
-  const nowIso = new Date().toISOString();
-  if (action === 'confirm') {
-    user.accessStatus = 'confirmed';
-    if (body.orgId) {
-      const targetOrg = db.organizations.find((o) => o.id === body.orgId);
-      if (targetOrg) {
-        user.orgId = targetOrg.id;
-        user.orgName = targetOrg.name;
-      }
-    } else if (body.newOrg?.name) {
-      const newOrgId = `org-${Date.now()}`;
-      db.organizations.push({ id: newOrgId, name: body.newOrg.name, city: body.newOrg.city || '—', isVeza: false });
-      user.orgId = newOrgId;
-      user.orgName = body.newOrg.name;
-    }
-    repLinkStore.markConfirmed(userId, body.crmId);
-    const promotedRequests: string[] = [];
-    for (const r of db.requests as Array<{ id: string; projectId: string; status: string; updatedAt?: string; submittedAt?: string }>) {
-      const proj = db.projects.find((p) => p.id === r.projectId);
-      if (r.status === 'pending_confirmation' && proj?.orgId === user.orgId) {
-        r.status = 'submitted';
-        r.submittedAt = nowIso;
-        r.updatedAt = nowIso;
-        promotedRequests.push(r.id);
-        serviceOutbox.enqueue({
-          type: 'request.confirmed',
-          actor: { id: verified.actor.staffId, role: 'coordinator' },
-          at: nowIso,
-          projectId: r.projectId,
-          subject: { kind: 'request', id: r.id },
-          from: 'pending_confirmation',
-          to: 'submitted',
-          visibility: 'all',
-        });
-      }
-    }
-    serviceOutbox.enqueue({
-      type: 'access.confirmed',
-      actor: { id: verified.actor.staffId, role: 'coordinator' },
-      at: nowIso,
-      projectId: '',
-      subject: { kind: 'project', id: userId },
-      visibility: 'all',
-      payload: { userId, orgId: user.orgId, crmId: body.crmId ?? null },
-    });
-    sendMail({
-      to: user.email,
-      subject: 'Доступ в кабинет ВЕЗА подтверждён',
-      text: 'Представитель ВЕЗА подтвердил вашу учётную запись. Все ожидавшие заявки переданы в работу.',
-    });
-    scheduleSave();
-    sendJson(res, 200, { ok: true, userId, promotedRequests });
-    return;
-  }
-  const reason = (body.reason ?? '').trim() || 'Анкета отклонена представителем ВЕЗА.';
-  user.accessStatus = 'rejected';
-  repLinkStore.markRejected(userId, reason);
-  closeAllUserSessions(userId);
-  const closedRequests: string[] = [];
-  for (const r of db.requests as Array<{ id: string; projectId: string; status: string; updatedAt?: string }>) {
-    const proj = db.projects.find((p) => p.id === r.projectId);
-    if (proj?.orgId === user.orgId && r.status !== 'closed') {
-      r.status = 'closed';
-      r.updatedAt = nowIso;
-      closedRequests.push(r.id);
-    }
-  }
-  sendMail({
-    to: user.email,
-    subject: 'Запрос доступа в кабинет ВЕЗА отклонён',
-    text: `Ваш запрос доступа отклонён. Причина: ${reason}`,
-  });
-  scheduleSave();
-  sendJson(res, 200, { ok: true, userId, closedRequests });
+// Одиночный порт (без LKOUT_INTERNAL_PORT): те же обработчики, что и на внутреннем порту.
+// Раньше здесь жила вторая копия логики, и она расходилась с настоящей.
+async function handleStaffViaSinglePort(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  await handleStaffRoutes(req, res, url, staffCtx);
 }
 
 // ---------- статика ----------
@@ -1186,11 +1088,11 @@ const server = createServer((req, res) => {
   }
   if (!internalServer) {
     if (url.pathname === '/api/staff/rep-links' || url.pathname.startsWith('/api/staff/rep-links/')) {
-      void handleStaffRepLinks(req, res, url.pathname);
+      void handleStaffViaSinglePort(req, res, url);
       return;
     }
     if (url.pathname === '/api/staff/access' || url.pathname.startsWith('/api/staff/access/')) {
-      void handleStaffAccess(req, res, url);
+      void handleStaffViaSinglePort(req, res, url);
       return;
     }
   }

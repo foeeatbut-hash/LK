@@ -19,7 +19,7 @@ import { getDb } from '../../src/api/mockDb';
 import { eventLog } from '../../src/api/events';
 import type { SelectionRequest } from '../../src/types/hvac';
 import { buildStaffSlaView } from '../sla/watch';
-import { readStaffJson, recordStaffEvent, sendStaffJson, toCoreRole, type StaffActor, type StaffContext } from './events';
+import { readStaffJson, recordStaffEvent, sendStaffJson, staffAuditProfile, toCoreRole, type StaffActor, type StaffContext } from './events';
 import {
   computePositionAllowed,
   evaluateRequestVerification,
@@ -38,6 +38,8 @@ export interface StaffRequestRecord extends SelectionRequest {
   approvedVersion?: number;
   closeReason?: string;
   submittedAt?: string;
+  /** Кто отправил заявку: нужен, чтобы считать лимит «на проектировщика». */
+  submittedBy?: string;
   staleAfterResult?: boolean;
 }
 
@@ -64,68 +66,102 @@ export function computeRequestAllowed(status: RequestStatus, actor: StaffActor):
   if (!coreRole) return [];
   const allowed: string[] = [];
   if (canTransition(status, 'accepted', coreRole)) allowed.push('accept');
-  if (coreRole === 'coordinator') allowed.push('assign');
+  if (coreRole === 'coordinator' && isActiveRequestStatus(status) && status !== 'pending_confirmation') allowed.push('assign');
   if (canTransition(status, 'waiting_designer', coreRole)) allowed.push('ask');
   if (canTransition(status, 'published', coreRole)) allowed.push('publish');
   if (canTransition(status, 'closed', coreRole)) allowed.push('close');
   return allowed;
 }
 
-// Вызывается сервером LKOUT при отправке заявки проектировщиком:
-// проверяет лимиты по текущим настройкам, замораживает снимок настроек и запускает отбор позиций.
+// Статусы, в которых заявка уже ушла от проектировщика. Кабинет шлёт «предварительный»
+// и «точный» подбор, ядро знает только submitted: сводим к одному признаку.
+const SUBMITTED_LIKE = new Set<string>(['submitted', 'pending_confirmation', 'preliminary', 'exact_review', 'sent']);
+
+export function isSubmittedLikeStatus(status: string | undefined): boolean {
+  return Boolean(status && SUBMITTED_LIKE.has(status));
+}
+
+// Обновляет срок «ответим до» в самой заявке из серверного расчёта срока
+// (рабочие часы, календарь, паузы). Проектировщик видит его в своём поясе.
+export function syncDueAt(req: StaffRequestRecord, nowMs: number, ctx: StaffContext): void {
+  const view = buildStaffSlaView(ensureStatusHistory(req, nowMs), nowMs, req.settingsSnapshot ?? ctx.settingsStore.get());
+  if (view.state === 'running' && view.deadlineUtc) {
+    req.dueAt = view.deadlineUtc;
+  } else {
+    delete req.dueAt;
+  }
+}
+
+function sameOrg(db: ReturnType<typeof getDb>, projectId: string, orgId: string): boolean {
+  return db.projects.find((p) => p.id === projectId)?.orgId === orgId;
+}
+
+// Лимиты по текущим настройкам. Вызывается ДО записи отправки, чтобы отказ ничего не менял.
+export function checkSubmissionLimits(
+  req: StaffRequestRecord,
+  designerUserId: string,
+  ctx: StaffContext,
+  itemsCount?: number,
+): { ok: true } | { ok: false; message: string } {
+  const db = getDb();
+  const limitCfg = limitSettingsFrom(ctx.settingsStore.get());
+  const proj = db.projects.find((p) => p.id === req.projectId);
+  const orgId = proj?.orgId ?? '';
+  const activeOfOrg = (db.requests as StaffRequestRecord[]).filter(
+    (r) => r.id !== req.id && sameOrg(db, r.projectId, orgId) && isActiveRequestStatus(normalizeRequestStatus(r)),
+  );
+  // В режиме «на проектировщика» считаем его собственные заявки; у старых записей автора нет — берём по организации.
+  const designerActive = activeOfOrg.filter((r) => !r.submittedBy || r.submittedBy === designerUserId).length;
+  const activeIds = new Set(activeOfOrg.map((r) => r.id));
+  const orgPositions = (db.positions as StaffPositionRecord[]).filter(
+    (pos) => pos.requestId && activeIds.has(pos.requestId),
+  ).length;
+  const positionsInRequest = itemsCount ?? req.items?.length ?? 0;
+  const usage = {
+    designerActiveRequests: designerActive,
+    positionsInRequest,
+    organizationPositionsInWork: orgPositions,
+  };
+  const submitCheck = checkSubmit(limitCfg, usage);
+  if (!submitCheck.allowed) return { ok: false, message: submitCheck.message };
+  return { ok: true };
+}
+
+// Вызывается сервером LKOUT после того, как проектировщик отправил заявку:
+// замораживает снимок настроек и запускает отбор позиций. Повторный вызов
+// для уже отправленной заявки ничего не делает (иначе любая правка заявки
+// возвращала бы проверенные позиции в очередь).
 export function onDesignerRequestSubmitted(
   req: StaffRequestRecord,
   designerUserId: string,
   ctx: StaffContext,
-): { ok: true } | { ok: false; message: string } {
+): { ok: true; alreadySubmitted?: boolean } | { ok: false; message: string } {
+  if (req.settingsSnapshot) return { ok: true, alreadySubmitted: true };
+
   const db = getDb();
   const nowMs = ctx.now ? ctx.now() : Date.now();
   const nowIso = new Date(nowMs).toISOString();
   const settings = ctx.settingsStore.get();
-  const limitCfg = limitSettingsFrom(settings);
+
+  const limits = checkSubmissionLimits(req, designerUserId, ctx);
+  if (!limits.ok) return limits;
 
   const proj = db.projects.find((p) => p.id === req.projectId);
   const orgId = proj?.orgId ?? '';
-  const activeCount = (db.requests as StaffRequestRecord[]).filter((r) => {
-    if (r.id === req.id) return false;
-    const p = db.projects.find((item) => item.id === r.projectId);
-    return p?.orgId === orgId && isActiveRequestStatus(normalizeRequestStatus(r));
-  }).length;
-  const activePositions = (db.positions as StaffPositionRecord[]).filter((pos) => {
-    const p = db.projects.find((item) => item.id === pos.projectId);
-    const st = normalizePositionStatus(pos);
-    return p?.orgId === orgId && (st === 'queued' || st === 'in_review');
-  }).length;
-
-  const usage = {
-    designerActiveRequests: activeCount,
-    positionsInRequest: Math.max(1, req.items?.length ?? 0),
-    organizationPositionsInWork: activePositions,
-  };
-  const submitCheck = checkSubmit(limitCfg, usage);
-  if (!submitCheck.allowed) {
-    return { ok: false, message: submitCheck.message };
-  }
-  const posCheck = checkAddPositions(limitCfg, { ...usage, positionsInRequest: 0 }, usage.positionsInRequest);
-  if (!posCheck.allowed) {
-    return { ok: false, message: posCheck.message };
-  }
-
-  if (!req.settingsSnapshot) {
-    req.settingsSnapshot = freezeSettingsForRequest(settings);
-  }
+  req.settingsSnapshot = freezeSettingsForRequest(settings);
+  req.submittedBy = designerUserId;
   const targetStatus = normalizeRequestStatus(req);
   req.coreStatus = targetStatus;
   req.submittedAt = req.submittedAt ?? nowIso;
-  const hist = ensureStatusHistory(req, nowMs);
-  if (hist[hist.length - 1]?.status !== targetStatus) {
-    hist.push({ at: nowMs, status: targetStatus });
-  }
+  // История заявки начинается с момента отправки, а не с создания черновика.
+  req.statusHistory = [{ at: nowMs, status: targetStatus }];
+  req.turn = 'veza';
+  if (targetStatus === 'submitted') syncDueAt(req, nowMs, ctx);
+  else delete req.dueAt; // ждёт подтверждения доступа: срок пока не идёт
 
   const priorOrgRequests = (db.requests as StaffRequestRecord[]).filter((r) => {
     if (r.id === req.id) return false;
-    const p = db.projects.find((item) => item.id === r.projectId);
-    return p?.orgId === orgId && normalizeRequestStatus(r) !== 'draft';
+    return sameOrg(db, r.projectId, orgId) && r.settingsSnapshot !== undefined;
   }).length;
 
   evaluateRequestVerification(req, req.settingsSnapshot, { requestOrdinal: priorOrgRequests + 1 }, nowIso, ctx);
@@ -166,12 +202,21 @@ export function onDesignerRepliedToThread(projectId: string, designerUserId: str
       r.turn = 'veza';
       r.updatedAt = tr.state.updatedAt;
       ensureStatusHistory(r, nowMs).push({ at: nowMs, status: 'accepted' });
+      syncDueAt(r, nowMs, ctx);
       recordStaffEvent(ctx, tr.event, {
         actorName: 'Проектировщик',
         summary: `Ответ проектировщика: заявка ${r.code || r.id} возвращена в работу`,
       });
     }
   }
+}
+
+// 'ГГГГ-ММ-ДД' -> граница суток по Москве (рабочий пояс ВЕЗА); пусто или мусор -> null.
+function parseDay(raw: string | null, endOfDay: boolean): number | null {
+  const v = (raw ?? '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const ms = Date.parse(`${v}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}+03:00`);
+  return Number.isFinite(ms) ? ms : null;
 }
 
 export async function handleStaffRequests(
@@ -191,8 +236,10 @@ export async function handleStaffRequests(
     const orgFilter = (url.searchParams.get('org') ?? '').trim().toLowerCase();
     const engineerFilter = (url.searchParams.get('engineer') ?? '').trim();
     const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
-    const page = Math.max(1, Number(url.searchParams.get('page') ?? 1) || 1);
-    const pageSize = 50;
+    const fromMs = parseDay(url.searchParams.get('from'), false);
+    const toMs = parseDay(url.searchParams.get('to'), true);
+    const page = Math.max(1, Math.floor(Number(url.searchParams.get('page') ?? 1)) || 1);
+    const pageSize = 25;
 
     let list = (db.requests as StaffRequestRecord[]).map((r) => {
       const proj = db.projects.find((p) => p.id === r.projectId);
@@ -211,10 +258,16 @@ export async function handleStaffRequests(
         assignedStaffId: r.assignedStaffId ?? null,
         assignedStaffName: r.assignedStaffName ?? null,
         sla,
+        createdAt: r.submittedAt ?? r.createdAt,
         updatedAt: r.updatedAt,
       };
     });
 
+    // Черновики проектировщика сотрудникам не показываем: они ещё не отправлены.
+    list = list.filter((r) => r.status !== 'draft');
+    if (fromMs !== null) list = list.filter((r) => Date.parse(r.updatedAt) >= fromMs);
+    if (toMs !== null) list = list.filter((r) => Date.parse(r.updatedAt) <= toMs);
+    list.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
     if (statusFilter) list = list.filter((r) => r.status === statusFilter);
     if (orgFilter) list = list.filter((r) => r.orgId.toLowerCase() === orgFilter || r.orgName.toLowerCase().includes(orgFilter));
     if (engineerFilter) list = list.filter((r) => r.assignedStaffId === engineerFilter);
@@ -251,7 +304,11 @@ export async function handleStaffRequests(
         const pst = normalizePositionStatus(p);
         return { ...p, status: pst, allowed: computePositionAllowed(pst, actor) };
       });
-    const events = eventLog.snapshot().filter((e) => e.entityId === item.id || e.projectId === item.projectId);
+    const entityIds = new Set<string>([item.id, ...positions.map((p) => p.id)]);
+    const events = eventLog
+      .snapshot()
+      .filter((e) => entityIds.has(e.entityId))
+      .map((e) => ({ id: e.id, at: e.at, actorName: e.actorName, action: e.action, type: e.action, summary: e.summary }));
     const sla = buildStaffSlaView(
       ensureStatusHistory(item, nowMs),
       nowMs,
@@ -312,9 +369,25 @@ export async function handleStaffRequests(
       sendStaffJson(res, 400, { ok: false, code: 'VALIDATION', message: 'Нужны staffId и name.' });
       return;
     }
+    if (!isActiveRequestStatus(currentStatus) || currentStatus === 'pending_confirmation') {
+      sendStaffJson(res, 409, { ok: false, code: 'TRANSITION', message: 'Назначить можно только заявку, которая сейчас в работе ВЕЗА.' });
+      return;
+    }
     item.assignedStaffId = staffId;
     item.assignedStaffName = staffName;
     item.updatedAt = nowIso;
+    // Назначение — внутреннее дело ВЕЗА: пишем в журнал, но не в связь с проектировщиком.
+    eventLog.record({
+      actor: staffAuditProfile(actor, coreRole),
+      projectId: item.projectId,
+      entityKind: 'request',
+      entityId: item.id,
+      action: 'request.assigned',
+      summary: `Заявка ${item.code || item.id}: назначен ${staffName}`,
+      after: { assignedStaffId: staffId },
+      visibility: 'veza_only',
+      at: nowIso,
+    });
     ctx.scheduleSave();
     sendStaffJson(res, 200, { ok: true, requestId: item.id, assignedStaffId: staffId, assignedStaffName: staffName });
     return;
@@ -371,8 +444,25 @@ export async function handleStaffRequests(
     }
     item.resultVersions = pub.versions;
     item.staleAfterResult = false;
+    syncDueAt(item, nowMs, ctx);
     ctx.scheduleSave();
     sendStaffJson(res, 200, { ok: true, version: pub.version, status: item.coreStatus });
+    return;
+  }
+
+  // Текст вопроса и причина закрытия обязательны: проектировщик увидит их как есть.
+  const askText = typeof body.text === 'string' ? body.text.trim() : '';
+  const closeReason = typeof body.reason === 'string' ? body.reason.trim() : '';
+  if (action === 'ask' && !askText) {
+    sendStaffJson(res, 400, { ok: false, code: 'VALIDATION', message: 'Напишите вопрос проектировщику.' });
+    return;
+  }
+  if (action === 'ask' && askText.length > 2000) {
+    sendStaffJson(res, 400, { ok: false, code: 'VALIDATION', message: 'Вопрос не длиннее 2000 знаков.' });
+    return;
+  }
+  if (action === 'close' && !closeReason) {
+    sendStaffJson(res, 400, { ok: false, code: 'VALIDATION', message: 'Укажите причину закрытия заявки.' });
     return;
   }
 
@@ -404,7 +494,7 @@ export async function handleStaffRequests(
     }
   } else if (action === 'ask') {
     item.turn = 'designer';
-    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    const text = askText;
     if (text) {
       let thread = db.threads.find((t) => t.projectId === item.projectId);
       if (!thread) {
@@ -420,7 +510,7 @@ export async function handleStaffRequests(
         db.threads.push(thread!);
       }
       thread!.messages.push({
-        id: `msg-${Date.now()}`,
+        id: `msg-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
         authorId: actor.staffId,
         authorName: actor.name,
         authorRole: 'veza_engineer',
@@ -430,8 +520,9 @@ export async function handleStaffRequests(
       thread!.updatedAt = nowIso;
     }
   } else if (action === 'close') {
-    item.closeReason = typeof body.reason === 'string' ? body.reason.trim() : '';
+    item.closeReason = closeReason;
   }
+  syncDueAt(item, nowMs, ctx);
 
   recordStaffEvent(ctx, tr.event, {
     actorName: actor.name,
