@@ -35,10 +35,3 @@ jobs:
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File local\lk.ps1 build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Архив исходников
-        shell: bash
-        run: git archive --format=zip --prefix=LK/ -o "$RUNNER_TEMP/LK-source.zip" HEAD
-      - uses: actions/upload-artifact@v4
-        with:
-          name: LK-source-zip
-          path: ${{ runner.temp }}/LK-source.zip
