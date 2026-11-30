@@ -126,6 +126,7 @@ import { bootstrapLocalDatabase, createEmptyLocalDatabase } from './server/datab
 import { requiresOwner, requiresAdministrator, isPrivilegedUser, administratorPermission } from './server/accessPolicy.js';
 import { createAuthSessions, registerSessionRoutes } from './server/authSessions.js';
 import { registerOwnerRoutes } from './server/routes/owner.js';
+import { registerTestProfileRoutes, seedTestProfiles, testProfilesEnabled } from './server/testProfiles.js';
 import { registerProjectEntityGuard } from './server/projectEntityAccess.js';
 import { protectSessionSockets } from './server/sessionSockets.js';
 import { authTokenFromRequest, createCookieAuth } from './server/authCookies.js';
@@ -696,7 +697,7 @@ function permAllows(perms: Record<string, any>, feature: string): boolean {
   return true;
 }
 
-const AUTH_EXEMPT = new Set(['/api/health', '/api/login', '/api/owner/setup', '/api/service/health', '/api/service/events', '/api/service/catalog/snapshot', '/api/service/ping', '/api/e3/pair']);
+const AUTH_EXEMPT = new Set(['/api/health', '/api/login', '/api/owner/setup', '/api/test-profiles', '/api/service/health', '/api/service/events', '/api/service/catalog/snapshot', '/api/service/ping', '/api/e3/pair']);
 app.use('/api', (_req: Request, res: Response, next) => {
   if (!startupDatabaseFailure) return next();
   return res.status(503).json({
@@ -814,6 +815,8 @@ registerAuthRoutes(app, {
   isClockTampered: () => trustedTime.isTampered(),
 });
 
+const TEST_PROFILES_ON = testProfilesEnabled();
+registerTestProfileRoutes(app, TEST_PROFILES_ON);
 const ownerSetup = registerOwnerRoutes(app, { issueOwnerAuthToken: authSessions.issueOwner, hashPassword, invalidateAuthUser, dataDir: ventAppDataPath, log: logInit });
 registerSessionRoutes(app, authSessions, cookieAuth);
 
@@ -1128,7 +1131,20 @@ registerEntityIdMigrationRoutes(app);
 
 async function startServer() {
   await startupDatabaseReady;
-  if (prisma && !startupDatabaseFailure) await ownerSetup.prepareOwnerSetup();
+  if (prisma && !startupDatabaseFailure) {
+    if (TEST_PROFILES_ON) {
+      // Тестовый режим: готовые профили, код запуска владельца не нужен
+      try {
+        await seedTestProfiles(prisma, hashPassword, verifyPassword, logInit);
+        logInit('[Тестовые профили] Включены (docs/test-profiles.md). На боевом сервере выключить: LKIN_TEST_PROFILES=0.');
+      } catch (error: any) {
+        logInit(`[Тестовые профили] Не созданы: ${error?.message || error}`);
+        await ownerSetup.prepareOwnerSetup();
+      }
+    } else {
+      await ownerSetup.prepareOwnerSetup();
+    }
+  }
   // Выводим полный путь к файлу БД, который пытается открыть Prisma при старте
   const defaultLocalDbPath = path.join(ventAppDataPath, 'database.sqlite');
   try {

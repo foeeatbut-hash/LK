@@ -97,7 +97,7 @@ test('ответ и упоминание: цитата подтягиваетс�
   assert.equal(m.replyToId, target.id);
   assert.deepEqual(m.mentions, ['u-veza-engineer']);
   const page = await fetchChatMessages('thread-nevsky', {});
-  assert.equal(page.messages.find((x) => x.id === m.id)?.replyPreview?.authorName, 'Сергей Лаптев');
+  assert.equal(page.messages.find((x) => x.id === m.id)?.replyPreview?.authorName, 'Демо Инженер');
 });
 
 test('правка и удаление: только автор; чужое — отказ; удалённое — надгробие', async () => {

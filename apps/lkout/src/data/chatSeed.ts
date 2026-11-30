@@ -19,15 +19,15 @@ const PAVEL = {
 const SERGEY = {
   sender: 'veza' as const,
   authorId: 'u-veza-engineer',
-  authorName: 'Сергей Лаптев',
-  authorInitials: 'СЛ',
+  authorName: 'Демо Инженер',
+  authorInitials: 'ДИ',
   authorRole: 'ОВиК · ВЕЗА',
 };
 const ELENA = {
   sender: 'veza' as const,
   authorId: 'u-veza-manager',
-  authorName: 'Елена Морозова',
-  authorInitials: 'ЕМ',
+  authorName: 'Демо Менеджер',
+  authorInitials: 'ДМ',
   authorRole: 'Менеджер проектов · ВЕЗА',
 };
 
@@ -118,7 +118,7 @@ function nevsky(): ChatThread {
     requestId: 'req-0418',
     section: 'ОВиК',
     subject: 'ЗВ-2026-0418 · П1 · габариты камеры и выемка фильтра',
-    vezaSpecialist: 'Сергей Лаптев',
+    vezaSpecialist: 'Демо Инженер',
     vezaRole: 'Ведущий инженер ОВиК · ВЕЗА',
     vezaPhoneExt: '+7 (495) 980-07-48, доб. 214',
     unreadCount: 1,
@@ -144,7 +144,7 @@ function northGate(): ChatThread {
     requestId: 'req-0412',
     section: 'ОВиК',
     subject: 'ЗВ-2026-0412 · ЛК «Северные Ворота» · уточнение напора П2',
-    vezaSpecialist: 'Сергей Лаптев',
+    vezaSpecialist: 'Демо Инженер',
     vezaRole: 'Ведущий инженер ОВиК · ВЕЗА',
     vezaPhoneExt: '+7 (495) 980-07-48, доб. 214',
     unreadCount: 1,
@@ -229,7 +229,7 @@ function avicenna(): ChatThread {
     requestId: 'req-0399',
     section: 'ОВиК',
     subject: 'ЗВ-2026-0399 · МЦ «Авиценна» · П1-М, фильтры и шум',
-    vezaSpecialist: 'Сергей Лаптев',
+    vezaSpecialist: 'Демо Инженер',
     vezaRole: 'Ведущий инженер ОВиК · ВЕЗА',
     vezaPhoneExt: '+7 (495) 980-07-48, доб. 214',
     unreadCount: 3,

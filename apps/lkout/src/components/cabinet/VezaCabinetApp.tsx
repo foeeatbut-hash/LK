@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { TestModeBadge } from '../TestModeBadge';
 import {
   AlertCircle,
   ArrowLeft,
@@ -1711,6 +1712,7 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
           >
             ВЕЗА
           </button>
+          <TestModeBadge />
 
           <span className="h-4 w-px bg-[var(--line)] shrink-0" aria-hidden="true" />
 

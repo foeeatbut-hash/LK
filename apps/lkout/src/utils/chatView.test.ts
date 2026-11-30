@@ -73,8 +73,8 @@ test('служебная строка разрывает блок', () => {
 });
 
 test('разбор текста: адрес, хэштеги, упоминание; # в адресе не хэштег', () => {
-  const t = tokenizeText('@Сергей Лаптев смотрите #З-399 и https://veza.ru/a#поз-1, ок #срочно', [
-    { id: 'u1', name: 'Сергей Лаптев' },
+  const t = tokenizeText('@Демо Инженер смотрите #З-399 и https://veza.ru/a#поз-1, ок #срочно', [
+    { id: 'u1', name: 'Демо Инженер' },
   ]);
   assert.deepEqual(
     t.map((x) => x.kind),
@@ -85,10 +85,10 @@ test('разбор текста: адрес, хэштеги, упоминани�
 });
 
 test('упоминание не по списку участников остаётся текстом; почта не упоминание', () => {
-  assert.deepEqual(tokenizeText('@Иван пишет', [{ id: 'u', name: 'Сергей Лаптев' }]), [{ kind: 'text', text: '@Иван пишет' }]);
+  assert.deepEqual(tokenizeText('@Иван пишет', [{ id: 'u', name: 'Демо Инженер' }]), [{ kind: 'text', text: '@Иван пишет' }]);
   assert.equal(tokenizeText('anna@bureau.ru', [{ id: 'u', name: 'bureau' }]).some((x) => x.kind === 'mention'), false);
   // имя, продолженное буквами, — не то же имя
-  assert.equal(tokenizeText('@Сергей Лаптевский', [{ id: 'u', name: 'Сергей Лаптев' }]).some((x) => x.kind === 'mention'), false);
+  assert.equal(tokenizeText('@Демо Инженерский', [{ id: 'u', name: 'Демо Инженер' }]).some((x) => x.kind === 'mention'), false);
 });
 
 test('подсказки: «@» с именем из слов, «#» без пробелов', () => {
@@ -103,16 +103,16 @@ test('подсказки: «@» с именем из слов, «#» без пр
 test('вставка подсказки заменяет набранное и ставит курсор после', () => {
   const text = 'привет @Сер и всё';
   const match = triggerAt(text, 11)!;
-  const res = applySuggestion(text, match, 11, '@Сергей Лаптев');
-  assert.equal(res.text, 'привет @Сергей Лаптев и всё');
-  assert.equal(res.caret, 'привет @Сергей Лаптев '.length);
+  const res = applySuggestion(text, match, 11, '@Демо Инженер');
+  assert.equal(res.text, 'привет @Демо Инженер и всё');
+  assert.equal(res.caret, 'привет @Демо Инженер '.length);
   const end = applySuggestion('см #З', triggerAt('см #З', 5)!, 5, '#З-399');
   assert.equal(end.text, 'см #З-399 ');
 });
 
 test('фильтр участников по началу любого слова', () => {
-  const list = [{ name: 'Сергей Лаптев' }, { name: 'Анна Котова' }];
-  assert.deepEqual(filterByNameQuery(list, 'лап'), [list[0]]);
+  const list = [{ name: 'Демо Инженер' }, { name: 'Анна Котова' }];
+  assert.deepEqual(filterByNameQuery(list, 'инж'), [list[0]]);
   assert.deepEqual(filterByNameQuery(list, ''), list);
   assert.deepEqual(filterByNameQuery(list, 'ко'), [list[1]]);
 });

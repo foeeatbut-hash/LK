@@ -17,8 +17,8 @@ const DESIGNER: UserProfile = {
 
 const ENGINEER: UserProfile = {
   id: 'u-v1',
-  name: 'Сергей Лаптев',
-  initials: 'СЛ',
+  name: 'Демо Инженер',
+  initials: 'ДИ',
   email: 's@veza.ru',
   role: 'veza_engineer',
   roleLabel: 'Инженер ВЕЗА',

@@ -40,6 +40,7 @@ import TaskbarPeek from './TaskbarPeek';
 import { AppIcon } from './icons/FluxIcons';
 import ProjectSwitcher from './ProjectSwitcher';
 import DbStatusTray from './shell/DbStatusTray';
+import TestModeMark from './shell/TestModeMark';
 import { useAssistantDockStore } from '../store/assistantDockStore';
 import { displayForRect } from '../../workspace/displays';
 
@@ -455,6 +456,7 @@ export default function Taskbar({ displayId }: { displayId?: number } = {}) {
             onOpenAll={() => openSection('/projects')}
           />
         )}
+        <TestModeMark />
         <DbStatusTray trayBtn={trayBtn} />
 
         <button

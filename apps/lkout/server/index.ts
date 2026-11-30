@@ -34,6 +34,7 @@ import { loadMailSigningSecret, verifyUnsubscribeToken } from './mail/templates'
 import { MessageDigestCollector } from './mail/digest';
 import { EmailCodeGuard, LoginRateLimiter, PasswordResetTokenStore } from './authGuard';
 import { RepLinkStore } from './repLinks';
+import { publicTestProfiles, seedTestProfiles, testProfilesEnabled } from './testProfiles';
 import { PortalSettingsStore } from './staff/settings';
 import { handleStaffRoutes } from './staff/routes';
 import {
@@ -95,6 +96,7 @@ function verifyPassword(stored: string | undefined, password: string): boolean {
   return timingSafeEqual(expected, actual);
 }
 
+const TEST_PROFILES_ON = testProfilesEnabled();
 const loginLimiter = new LoginRateLimiter();
 const resetTokens = new PasswordResetTokenStore();
 const repCodeGuard = new EmailCodeGuard();
@@ -216,6 +218,11 @@ async function loadState(): Promise<void> {
     await storage.save(captureSnapshot());
   }
   getDb().currentUserId = null;
+  if (TEST_PROFILES_ON) {
+    seedTestProfiles(getDb(), hashPassword, verifyPassword);
+    await storage.save(captureSnapshot());
+    console.log('Тестовый режим: встроенные профили включены (docs/test-profiles.md). На боевом сервере выключить: LKOUT_TEST_PROFILES=0.');
+  }
   staffKey = ensureStaffKey();
 }
 
@@ -1287,6 +1294,10 @@ const server = createServer((req, res) => {
       if (!res.headersSent) sendJson(res, 500, { code: 'NETWORK', message: 'Внутренняя ошибка сервера.' });
       else res.end();
     });
+    return;
+  }
+  if (url.pathname === '/api/test-profiles' && req.method === 'GET') {
+    sendJson(res, 200, TEST_PROFILES_ON ? { enabled: true, profiles: publicTestProfiles() } : { enabled: false, profiles: [] });
     return;
   }
   if (url.pathname === '/api/auth/reset-request' && req.method === 'POST') {

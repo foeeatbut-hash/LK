@@ -129,9 +129,9 @@ export function buildDefaultProjectSettings(input: {
     vezaContact: {
       managerName: getRegionalVezaManager(input.city),
       engineers: [
-        { section: 'ОВиК', name: 'Сергей Лаптев' },
-        { section: 'ДУ', name: 'Максим Громов' },
-        { section: 'КИПиА', name: 'Ольга Седова' },
+        { section: 'ОВиК', name: 'Инженер ВЕЗА' },
+        { section: 'ДУ', name: 'Инженер ВЕЗА' },
+        { section: 'КИПиА', name: 'Инженер ВЕЗА' },
       ],
       slaHours: 4,
       crm1cDealId: `1С-СД-${(input.code || '2026').replace(/[^0-9]/g, '').slice(-4) || '0418'}`,

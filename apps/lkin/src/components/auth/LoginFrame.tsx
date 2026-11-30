@@ -17,12 +17,14 @@ interface LoginFrameProps {
   errorTitle?: string;
   /** Для программ, где ошибку должен озвучить экранный диктор (Flux Studio); у Flux атрибута нет */
   errorRole?: 'alert';
+  /** Рядом с названием: например, метка тестового режима */
+  titleExtra?: React.ReactNode;
   /** Под карточкой: панель подключения к базе */
   below?: React.ReactNode;
   children: React.ReactNode;
 }
 
-export default function LoginFrame({ theme, onToggleTheme, title, version, error = '', errorTitle = 'Ошибка авторизации', errorRole, below, children }: LoginFrameProps) {
+export default function LoginFrame({ theme, onToggleTheme, title, version, error = '', errorTitle = 'Ошибка авторизации', errorRole, titleExtra, below, children }: LoginFrameProps) {
   return (
     <div
       id="login-screen-root"
@@ -51,6 +53,7 @@ export default function LoginFrame({ theme, onToggleTheme, title, version, error
         >
           <div className="flex items-baseline gap-3 px-6 py-3 border-b border-slate-300 dark:border-slate-700">
             <span className="text-sm font-semibold tracking-tight">{title}</span>
+            {titleExtra}
           </div>
           <div className="p-6">
           <AnimatePresence mode="wait">

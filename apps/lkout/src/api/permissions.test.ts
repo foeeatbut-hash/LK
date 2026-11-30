@@ -38,8 +38,8 @@ const OTHER_ORG_DESIGNER: UserProfile = {
 
 const VEZA_ENGINEER: UserProfile = {
   id: 'u-veza-1',
-  name: 'Сергей Лаптев',
-  initials: 'СЛ',
+  name: 'Демо Инженер',
+  initials: 'ДИ',
   email: 's@veza.ru',
   role: 'veza_engineer',
   roleLabel: 'Инженер ВЕЗА',
@@ -50,8 +50,8 @@ const VEZA_ENGINEER: UserProfile = {
 
 const VEZA_MANAGER: UserProfile = {
   id: 'u-veza-2',
-  name: 'Елена Морозова',
-  initials: 'ЕМ',
+  name: 'Демо Менеджер',
+  initials: 'ДМ',
   email: 'e@veza.ru',
   role: 'veza_manager',
   roleLabel: 'Менеджер ВЕЗА',

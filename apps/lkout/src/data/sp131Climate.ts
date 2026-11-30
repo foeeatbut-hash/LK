@@ -33,7 +33,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 54,
     windSpeedMs: 3.8,
     altitudeM: 156,
-    vezaRegionManager: 'Елена Морозова (ВЕЗА ЦФО)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА ЦФО',
   },
   {
     city: 'Москва / МО',
@@ -44,7 +44,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 54,
     windSpeedMs: 3.8,
     altitudeM: 160,
-    vezaRegionManager: 'Елена Морозова (ВЕЗА ЦФО)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА ЦФО',
   },
   {
     city: 'Санкт-Петербург',
@@ -55,7 +55,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 58,
     windSpeedMs: 4.1,
     altitudeM: 4,
-    vezaRegionManager: 'Елена Морозова (ВЕЗА СЗФО)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА СЗФО',
   },
   {
     city: 'Казань',
@@ -66,7 +66,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 51,
     windSpeedMs: 4.3,
     altitudeM: 116,
-    vezaRegionManager: 'Ирина Мельникова (ВЕЗА Поволжье)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА Поволжье',
   },
   {
     city: 'Краснодар',
@@ -77,7 +77,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 48,
     windSpeedMs: 3.5,
     altitudeM: 33,
-    vezaRegionManager: 'Дмитрий Кравцов (ВЕЗА Юг)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА Юг',
   },
   {
     city: 'Ростов-на-Дону',
@@ -88,7 +88,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 45,
     windSpeedMs: 4.9,
     altitudeM: 77,
-    vezaRegionManager: 'Дмитрий Кравцов (ВЕЗА Юг)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА Юг',
   },
   {
     city: 'Сочи',
@@ -99,7 +99,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 68,
     windSpeedMs: 2.9,
     altitudeM: 57,
-    vezaRegionManager: 'Дмитрий Кравцов (ВЕЗА Юг)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА Юг',
   },
   {
     city: 'Екатеринбург',
@@ -110,7 +110,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 52,
     windSpeedMs: 3.9,
     altitudeM: 283,
-    vezaRegionManager: 'Алексей Громов (ВЕЗА Урал)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА Урал',
   },
   {
     city: 'Новосибирск',
@@ -121,7 +121,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 51,
     windSpeedMs: 4.4,
     altitudeM: 177,
-    vezaRegionManager: 'Олег Тихонов (ВЕЗА Сибирь)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА Сибирь',
   },
   {
     city: 'Нижний Новгород',
@@ -132,7 +132,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 54,
     windSpeedMs: 3.6,
     altitudeM: 157,
-    vezaRegionManager: 'Ирина Мельникова (ВЕЗА Поволжье)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА Поволжье',
   },
   {
     city: 'Самара',
@@ -143,7 +143,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 47,
     windSpeedMs: 4.1,
     altitudeM: 137,
-    vezaRegionManager: 'Ирина Мельникова (ВЕЗА Поволжье)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА Поволжье',
   },
   {
     city: 'Уфа',
@@ -154,7 +154,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 50,
     windSpeedMs: 3.8,
     altitudeM: 197,
-    vezaRegionManager: 'Ирина Мельникова (ВЕЗА Поволжье)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА Поволжье',
   },
   {
     city: 'Пермь',
@@ -165,7 +165,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 53,
     windSpeedMs: 3.7,
     altitudeM: 171,
-    vezaRegionManager: 'Алексей Громов (ВЕЗА Урал)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА Урал',
   },
   {
     city: 'Челябинск',
@@ -176,7 +176,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 49,
     windSpeedMs: 4.0,
     altitudeM: 228,
-    vezaRegionManager: 'Алексей Громов (ВЕЗА Урал)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА Урал',
   },
   {
     city: 'Красноярск',
@@ -187,7 +187,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 51,
     windSpeedMs: 3.6,
     altitudeM: 277,
-    vezaRegionManager: 'Олег Тихонов (ВЕЗА Сибирь)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА Сибирь',
   },
   {
     city: 'Воронеж',
@@ -198,7 +198,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 49,
     windSpeedMs: 4.2,
     altitudeM: 154,
-    vezaRegionManager: 'Елена Морозова (ВЕЗА ЦФО)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА ЦФО',
   },
   {
     city: 'Волгоград',
@@ -209,7 +209,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 39,
     windSpeedMs: 5.2,
     altitudeM: 145,
-    vezaRegionManager: 'Дмитрий Кравцов (ВЕЗА Юг)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА Юг',
   },
   {
     city: 'Тюмень',
@@ -220,7 +220,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 52,
     windSpeedMs: 3.4,
     altitudeM: 102,
-    vezaRegionManager: 'Алексей Громов (ВЕЗА Урал)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА Урал',
   },
   {
     city: 'Калининград',
@@ -231,7 +231,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 62,
     windSpeedMs: 4.4,
     altitudeM: 21,
-    vezaRegionManager: 'Елена Морозова (ВЕЗА СЗФО)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА СЗФО',
   },
   {
     city: 'Владивосток',
@@ -242,7 +242,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 79,
     windSpeedMs: 7.2,
     altitudeM: 187,
-    vezaRegionManager: 'Олег Тихонов (ВЕЗА Восток)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА Восток',
   },
   {
     city: 'Хабаровск',
@@ -253,7 +253,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 65,
     windSpeedMs: 5.4,
     altitudeM: 76,
-    vezaRegionManager: 'Олег Тихонов (ВЕЗА Восток)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА Восток',
   },
   {
     city: 'Мурманск',
@@ -264,7 +264,7 @@ export const SP131_CITIES: Sp131CityRecord[] = [
     humidityPct: 60,
     windSpeedMs: 5.6,
     altitudeM: 51,
-    vezaRegionManager: 'Елена Морозова (ВЕЗА СЗФО)',
+    vezaRegionManager: 'Региональный менеджер ВЕЗА СЗФО',
   },
 ];
 
@@ -312,7 +312,7 @@ export function findSp131City(cityQuery: string): Sp131CityRecord | null {
 
 export function getRegionalVezaManager(city: string): string {
   const found = findSp131City(city);
-  return found?.vezaRegionManager ?? 'Елена Морозова (ВЕЗА ЦФО)';
+  return found?.vezaRegionManager ?? 'Региональный менеджер ВЕЗА';
 }
 
 export interface IndoorRoomPreset {

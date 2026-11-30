@@ -15,7 +15,7 @@ const SAMPLE_PROJECT: HvacProject = {
   stage: 'Стадия П',
   winterDesignTempC: -24,
   deadline: '2026-12-20',
-  curatorName: 'Сергей Лаптев',
+  curatorName: 'Демо Инженер',
   systemsSummary: ['П1', 'ДУ1'],
   description: 'Тест',
   settings: {
@@ -85,7 +85,7 @@ test('Step 1.7 policy=full queues even clean standard position and blocks KP unt
   const posVerified: EquipmentPosition = {
     ...posQueued,
     verification: 'verified',
-    verificationRecord: { ...record, status: 'verified', reviewedBy: 'Сергей Лаптев' },
+    verificationRecord: { ...record, status: 'verified', reviewedBy: 'Демо Инженер' },
   };
   assert.equal(canPositionEnterKp(posVerified, 'full').allowed, true);
   assert.equal(evaluateKpReadiness([posVerified], 'full').ready, true);
