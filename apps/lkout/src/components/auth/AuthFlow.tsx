@@ -31,6 +31,7 @@ import type {
   ThemeMode,
   UserProfile,
 } from '../../types/hvac';
+import { describeThisDevice } from '../../utils/device';
 import { formatShortDateRu } from '../../utils/timeFormat';
 
 export type AuthScreenMode = 'login' | 'invite' | 'reset';
@@ -73,7 +74,6 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
   // Login state
   const [loginEmail, setLoginEmail] = useState<string>('');
   const [loginPassword, setLoginPassword] = useState<string>('');
-  const [otherDeviceMode, setOtherDeviceMode] = useState<boolean>(false);
 
   // Invite flow state
   const [inviteStep, setInviteStep] = useState<'check' | 'verify_email' | 'onboarding'>('check');
@@ -133,10 +133,7 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
     setError(null);
     setBusy(true);
     try {
-      const deviceLabel = otherDeviceMode
-        ? 'Мобильный браузер · Вход с другого устройства'
-        : 'Браузер · Рабочее место';
-      const user = await signInWithPassword(loginEmail, loginPassword, deviceLabel);
+      const user = await signInWithPassword(loginEmail.trim(), loginPassword, describeThisDevice());
       onAuthenticated(user);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Ошибка входа. Проверьте данные.');
@@ -147,11 +144,13 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
 
   const handleStartEmailVerify = async () => {
     setError(null);
+    setNotice(null);
     setBusy(true);
     try {
       const resp = await sendInviteVerificationCode(inviteToken);
       setDemoEmailCode(resp.demoCode);
       setEmailCode('');
+      if (inviteStep === 'verify_email') setNotice('Новый код отправлен на почту. Прежний больше не действует.');
       setInviteStep('verify_email');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось отправить код.');
@@ -224,11 +223,12 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
     setError(null);
     setBusy(true);
     try {
-      const res = await requestPasswordReset(resetEmail);
-      setDemoResetCode(res.demoCode);
+      const res = await requestPasswordReset(resetEmail.trim());
+      setDemoResetCode(res.demoCode || null);
+      setResetCode('');
       setResetStep('confirm');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Почта не найдена.');
+      setError(err instanceof ApiError ? err.message : 'Не удалось отправить код. Повторите позже.');
     } finally {
       setBusy(false);
     }
@@ -241,8 +241,9 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
     try {
       await confirmPasswordReset(resetEmail, resetCode, resetNewPass);
       setResetStep('done');
-      setLoginEmail(resetEmail);
-      setLoginPassword(resetNewPass);
+      setLoginEmail(resetEmail.trim());
+      setLoginPassword('');
+      setResetNewPass('');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Не удалось сменить пароль.');
     } finally {
@@ -343,6 +344,8 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                       id="auth-email"
                       type="email"
                       required
+                      autoComplete="username"
+                      autoFocus
                       value={loginEmail}
                       onChange={(e) => setLoginEmail(e.target.value)}
                       placeholder="name@company.ru"
@@ -375,21 +378,12 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                       id="auth-password"
                       type="password"
                       required
+                      autoComplete="current-password"
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
                       className={INPUT_CLASS}
                     />
                   </div>
-
-                  <label className="flex items-center gap-2 text-xs text-[var(--text-2)] cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={otherDeviceMode}
-                      onChange={(e) => setOtherDeviceMode(e.target.checked)}
-                      className="accent-[var(--accent)]"
-                    />
-                    <span>Отметить вход с другого устройства (зафиксировать новую сессию)</span>
-                  </label>
 
                   <button
                     type="submit"
@@ -633,9 +627,13 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                         id="verify-code"
                         type="text"
                         inputMode="numeric"
+                        autoComplete="one-time-code"
+                        pattern="[0-9]{6}"
+                        maxLength={6}
+                        autoFocus
                         required
                         value={emailCode}
-                        onChange={(e) => setEmailCode(e.target.value)}
+                        onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                         placeholder="6 цифр из письма"
                         className={`${INPUT_CLASS} font-mono-tech tracking-widest`}
                       />
@@ -651,8 +649,8 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                       </button>
                       <button
                         type="submit"
-                        disabled={busy}
-                        className="px-5 h-10 inline-flex items-center gap-2 text-sm font-semibold text-[var(--accent-on)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-lg cursor-pointer"
+                        disabled={busy || emailCode.length !== 6}
+                        className="px-5 h-10 inline-flex items-center gap-2 text-sm font-semibold text-[var(--accent-on)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-60 disabled:cursor-not-allowed rounded-lg cursor-pointer"
                       >
                         <span>Подтвердить</span>
                         <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -705,6 +703,8 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                           <input
                             id="onboard-name"
                             type="text"
+                            autoComplete="name"
+                            autoFocus
                             required
                             value={fullName}
                             onChange={(e) => setFullName(e.target.value)}
@@ -746,8 +746,10 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                           <input
                             id="onboard-pass"
                             type="password"
+                            autoComplete="new-password"
                             required
                             minLength={8}
+                            maxLength={200}
                             value={newPassword}
                             onChange={(e) => setNewPassword(e.target.value)}
                             className={INPUT_CLASS}
@@ -764,12 +766,28 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                           <input
                             id="onboard-pass2"
                             type="password"
+                            autoComplete="new-password"
                             required
                             minLength={8}
+                            maxLength={200}
+                            aria-invalid={confirmPassword.length > 0 && confirmPassword !== newPassword}
+                            aria-describedby="onboard-pass2-hint"
                             value={confirmPassword}
                             onChange={(e) => setConfirmPassword(e.target.value)}
                             className={INPUT_CLASS}
                           />
+                          <p
+                            id="onboard-pass2-hint"
+                            className={`mt-1 text-[11px] min-h-[16px] ${
+                              confirmPassword.length > 0 && confirmPassword !== newPassword
+                                ? 'text-[var(--rose-text)]'
+                                : 'text-transparent'
+                            }`}
+                          >
+                            {confirmPassword.length > 0 && confirmPassword !== newPassword
+                              ? 'Пароли пока не совпадают'
+                              : '\u00a0'}
+                          </p>
                         </div>
                       </div>
 
@@ -856,6 +874,8 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                       <input
                         id="reset-email"
                         type="email"
+                        autoComplete="username"
+                        autoFocus
                         required
                         value={resetEmail}
                         onChange={(e) => setResetEmail(e.target.value)}
@@ -875,6 +895,10 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
 
                 {resetStep === 'confirm' && (
                   <form onSubmit={handleResetConfirm} className="space-y-4">
+                    <p className="text-xs text-[var(--text-2)]">
+                      Если почта <span className="font-mono-tech text-[var(--text)]">{resetEmail.trim()}</span>{' '}
+                      зарегистрирована в кабинете, на неё отправлен код. Он действует 10 минут.
+                    </p>
                     {demoResetCode && (
                       <div className="p-3 bg-[var(--sky-soft)] border border-[var(--line)] rounded-lg text-xs text-[var(--sky-text)] flex items-center justify-between gap-2">
                         <span>
@@ -900,9 +924,14 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                       <input
                         id="reset-code"
                         type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        pattern="[0-9]{6}"
+                        maxLength={6}
+                        autoFocus
                         required
                         value={resetCode}
-                        onChange={(e) => setResetCode(e.target.value)}
+                        onChange={(e) => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                         className={`${INPUT_CLASS} font-mono-tech`}
                       />
                     </div>
@@ -916,8 +945,10 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                       <input
                         id="reset-new-pass"
                         type="password"
+                        autoComplete="new-password"
                         required
                         minLength={8}
+                        maxLength={200}
                         value={resetNewPass}
                         onChange={(e) => setResetNewPass(e.target.value)}
                         className={INPUT_CLASS}

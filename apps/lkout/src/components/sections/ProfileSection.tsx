@@ -78,10 +78,11 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
     setBusy(true);
     try {
       await changePassword(currentPass, newPass);
+      await onRefresh();
       setCurrentPass('');
       setNewPass('');
       setConfirmPass('');
-      setPassNotice('Пароль успешно изменён.');
+      setPassNotice('Пароль изменён. На других устройствах нужно войти заново.');
     } catch (err) {
       setPassError(err instanceof ApiError ? err.message : 'Не удалось изменить пароль.');
     } finally {
@@ -255,6 +256,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                 <input
                   id="pass-cur"
                   type="password"
+                  autoComplete="current-password"
                   required
                   value={currentPass}
                   onChange={(e) => setCurrentPass(e.target.value)}
@@ -268,6 +270,8 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                 <input
                   id="pass-new"
                   type="password"
+                  autoComplete="new-password"
+                  maxLength={200}
                   required
                   minLength={8}
                   value={newPass}
@@ -282,6 +286,8 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                 <input
                   id="pass-confirm"
                   type="password"
+                  autoComplete="new-password"
+                  maxLength={200}
                   required
                   minLength={8}
                   value={confirmPass}
@@ -323,8 +329,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
             <ul className="divide-y divide-[var(--line)] border-t border-b border-[var(--line)]">
               {sessions.map((s) => (
                 <li key={s.id} className="py-3 flex items-start gap-2.5 text-xs">
-                  {s.deviceLabel.toLowerCase().includes('ipad') ||
-                  s.deviceLabel.toLowerCase().includes('iphone') ? (
+                  {/ipad|iphone|ios|android/i.test(s.deviceLabel) ? (
                     <Smartphone className="w-4 h-4 text-[var(--text-3)] shrink-0 mt-0.5" aria-hidden="true" />
                   ) : (
                     <Laptop className="w-4 h-4 text-[var(--text-3)] shrink-0 mt-0.5" aria-hidden="true" />
