@@ -70,7 +70,7 @@ export function TransferTab({ projectId, overview, canEdit, onChanged }: { proje
   void tgtDictItems;
 
   return (
-    <div className="p-4 overflow-auto max-w-[960px]">
+    <div className="p-4 overflow-auto">
       <div className="flex items-center gap-4 mb-4">
         {(['source', 'diff', 'done'] as Step[]).map((s, i) => <span key={s} className={step === s ? 'font-medium' : 'tg-muted'}>{i + 1}. {s === 'source' ? 'Источник' : s === 'diff' ? 'Разность и карта кодов' : 'Готово'}</span>)}
         <Btn className="ml-auto" tone="ghost" onClick={exportPkg}><Download size={14} />Выгрузить пакет этого проекта</Btn>
@@ -78,7 +78,8 @@ export function TransferTab({ projectId, overview, canEdit, onChanged }: { proje
       {err && <div className="tg-issue" data-sev="error">{err}</div>}
 
       {step === 'source' && (
-        <div className="flex flex-col gap-4 max-w-[520px]">
+        <div className="grid gap-12" style={{ gridTemplateColumns: 'minmax(320px,520px) minmax(0,1fr)' }}>
+        <div className="flex flex-col gap-4">
           <Tabs<'project' | 'file'> label="Источник" value={mode} onChange={setMode} tabs={[{ value: 'project', label: 'Другой проект' }, { value: 'file', label: 'Файл пакета' }]} />
           {mode === 'project' ? (
             <Field label="Проект-источник" hint="Переносятся опубликованные версии схем, нужные им справочники и привязки">
@@ -90,6 +91,11 @@ export function TransferTab({ projectId, overview, canEdit, onChanged }: { proje
           {mode === 'project' && !projects.length && <div className="tg-muted text-xs">Других доступных проектов нет.</div>}
           <div><Btn tone="primary" onClick={preview} disabled={busy || !canEdit || (mode === 'project' ? !srcId : !pkg)}>Показать разность<ArrowRight size={14} /></Btn></div>
           {!canEdit && <div className="fx-hint">Переносить схемы может обладатель права «Схемы и справочники».</div>}
+        </div>
+        <div className="max-w-[460px]">
+          <div className="tg-h">Как проходит перенос</div>
+          {['Берутся опубликованные версии схем источника и справочники, на которые они ссылаются.', 'Схемы и справочники сравниваются с теми, что уже есть в этом проекте: новые, совпадающие и расходящиеся.', 'Коды, которых нет в справочниках проекта, сопоставляются по коду, псевдониму и названию; остальные вы указываете сами.', 'Перенесённое появляется черновиками: опубликовать их и пересчитать теги вы решаете отдельно.'].map((t, i) => <div key={i} className="flex gap-3 min-h-8 py-1 border-b border-[var(--flux-line)]"><span className="tg-mono tg-muted">{i + 1}</span><span>{t}</span></div>)}
+        </div>
         </div>
       )}
 

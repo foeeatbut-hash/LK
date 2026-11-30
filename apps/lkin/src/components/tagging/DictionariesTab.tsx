@@ -13,7 +13,7 @@ import { parsePastedItems, validateDictionary, type DictItem } from '../../taggi
 import type { Perms } from './SchemeBuilder';
 
 type StatusFilter = 'all' | 'active' | 'deprecated' | 'retired';
-const COLS = '110px minmax(180px,1.6fr) minmax(140px,1fr) 90px 110px 104px 104px 108px minmax(120px,1fr) 100px 32px';
+const COLS = '96px minmax(150px,1.4fr) minmax(120px,1fr) 80px 96px 92px 92px 100px minmax(100px,1fr) 90px 32px';
 
 interface Loaded { id: string; rev: number; projectId: string | null; items: DictItem[]; name: string; external: boolean; usedIn: Array<{ scheme: string; segment: string }> }
 
@@ -156,8 +156,8 @@ export function DictionariesTab({ projectId, overview, perms, onChanged }: { pro
                       <Cell disabled={readOnly} value={it.nameEn || ''} onChange={(v2) => set(n, { nameEn: v2 || undefined })} />
                       <Cell mono disabled={readOnly} value={it.parent || ''} onChange={(v2) => set(n, { parent: v2 || undefined })} />
                       <Cell disabled={readOnly} value={it.group || ''} onChange={(v2) => set(n, { group: v2 || undefined })} />
-                      <Cell mono type="date" disabled={readOnly} value={it.validFrom || ''} onChange={(v2) => set(n, { validFrom: v2 || undefined })} />
-                      <Cell mono type="date" disabled={readOnly} value={it.validTo || ''} onChange={(v2) => set(n, { validTo: v2 || undefined })} />
+                      <Cell mono disabled={readOnly} value={it.validFrom || ''} onChange={(v2) => set(n, { validFrom: v2 || undefined })} />
+                      <Cell mono disabled={readOnly} value={it.validTo || ''} onChange={(v2) => set(n, { validTo: v2 || undefined })} />
                       <select disabled={readOnly} className="bg-transparent h-7 text-[13px] rounded border border-transparent focus:border-[var(--flux-focus)]" value={it.status || 'active'} onChange={(e) => set(n, { status: e.target.value === 'active' ? undefined : (e.target.value as DictItem['status']) })} aria-label="Статус">
                         <option value="active">Действует</option><option value="deprecated">Устарел</option><option value="retired">Выведен</option>
                       </select>

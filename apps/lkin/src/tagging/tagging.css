@@ -6,7 +6,7 @@
 .tg-faint { color: var(--flux-text-faint); }
 
 /* Полоса сегментов: тег как ряд фишек */
-.tg-strip { display: flex; flex-wrap: wrap; align-items: flex-end; row-gap: 8px; }
+.tg-strip { display: flex; flex-wrap: wrap; align-items: flex-end; row-gap: 8px; column-gap: 4px; }
 .tg-seg { display: flex; flex-direction: column; align-items: stretch; min-width: 0; position: relative; }
 .tg-seg-label { font-size: 12px; line-height: 16px; height: 16px; padding: 0 2px; color: var(--flux-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
 .tg-chip {
@@ -33,7 +33,7 @@ button.tg-chip:hover { background: var(--flux-hover); }
 .tg-strip-compact .tg-chip { height: 22px; min-width: 20px; padding: 0 5px; font-size: 12px; line-height: 18px; }
 .tg-strip-compact .tg-sep { height: 22px; line-height: 22px; font-size: 12px; }
 .tg-strip-compact .tg-seg-label { display: none; }
-.tg-strip-compact { align-items: center; row-gap: 2px; }
+.tg-strip-compact { align-items: center; row-gap: 2px; column-gap: 2px; }
 .tg-chip.tg-changed { background: var(--flux-accent-soft); border-color: var(--flux-accent); }
 .tg-chip.tg-removed { text-decoration: line-through; color: var(--flux-text-faint); }
 
