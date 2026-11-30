@@ -102,3 +102,9 @@ button.tg-chip:hover { background: var(--flux-hover); }
 
 .tg-changed-mark { background: var(--flux-accent-soft); color: var(--flux-text); border-radius: 2px; padding: 0 1px; }
 .tg-removed-mark { background: var(--flux-bad-soft); color: var(--flux-bad-text); border-radius: 2px; padding: 0 1px; text-decoration: line-through; }
+
+.tg-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 16px; max-height: 32px; width: 0; min-width: 100%; overflow-wrap: anywhere; }
+.tg-cell-block { display: block; padding-top: 6px; }
+.tg-trunc { display: block; width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-link { background: none; border: 0; padding: 0 4px 0 0; margin-right: 4px; color: var(--flux-accent-text); cursor: pointer; text-decoration: underline; }
+.tg-grid-row .tg-cell select { min-width: 0; max-width: 100%; }

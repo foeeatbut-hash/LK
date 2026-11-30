@@ -350,7 +350,7 @@ export function planMigration(input: MigInput): MigrationPlan {
     if (ext) { flaggedSet = list.filter((r) => r.finalTag !== r.oldTag); if (!flaggedSet.length) flaggedSet = list; }
     else flaggedSet = owners.length === 1 ? list.filter((r) => !owners.includes(r)) : list;
     for (const r of flaggedSet) {
-      r.reasons.push(hard('duplicate', `Тег «${r.finalTag}» занят${ext ? ' позицией или псевдонимом вне плана' : `: ${list.filter((x) => x !== r).map((x) => x.itemId).join(', ')}`}`, { with: list.filter((x) => x !== r).map((x) => x.itemId), value: r.finalTag }));
+      r.reasons.push(hard('duplicate', `Тег «${r.finalTag}» занят${ext ? ' позицией или псевдонимом вне плана' : ' другой позицией плана'}`, { with: list.filter((x) => x !== r).map((x) => x.itemId), value: r.finalTag }));
       if (r.status !== 'blocked' && r.status !== 'deferred') r.status = 'conflict';
     }
   }

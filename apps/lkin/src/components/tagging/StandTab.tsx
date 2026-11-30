@@ -245,7 +245,7 @@ export function StandTab({ projectId, overview, perms, onChanged }: { projectId:
                     else if (k === 'type') content = it.objectType;
                     else if (k === 'ver') content = <span className="tg-mono text-xs tg-muted">{it.schemeVersion}</span>;
                     else if (k === 'status') content = <span className="text-xs">{it.status === 'frozen' ? 'Заморожена' : it.status === 'issued' ? 'Выпущена' : it.status === 'draft' ? 'Черновик' : it.status === 'retired' ? 'Снята' : 'Действует'}</span>;
-                    else if (k === 'issues') content = <span className="text-xs tg-muted truncate">{it.issues[0]?.message || ''}</span>;
+                    else if (k === 'issues') content = <span className="tg-trunc text-xs tg-muted" title={it.issues.map((x) => x.message).join('\n')}>{it.issues[0]?.message || ''}</span>;
                     else content = seg ? <span className={`tg-mono ${it.issues.some((x) => x.segment === k && x.severity === 'error') ? 'text-[var(--flux-bad-text)]' : ''}`}>{it.values[k] ?? ''}</span> : null;
                     return (
                       <span key={k} className="tg-cell" role="gridcell" data-active={active || undefined} onDoubleClick={() => { const s2 = editable(it, ci); if (s2) setEdit({ r: v.index, c: ci, text: it.values[s2.key] ?? '' }); }}>

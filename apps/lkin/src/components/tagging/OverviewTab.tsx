@@ -58,7 +58,7 @@ export function OverviewTab({ projectId, overview, perms, goto, onChanged }: { p
   }
 
   return (
-    <div className="tg-cols !grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] overflow-auto">
+    <div className="tg-cols !grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] overflow-auto">
       <div className="tg-block">
         <div className="tg-h">Привязка схем к типам объектов
           <span className="ml-auto flex gap-2">
@@ -66,7 +66,8 @@ export function OverviewTab({ projectId, overview, perms, goto, onChanged }: { p
             {perms.scheme && <Btn tone="primary" size="sm" onClick={save} disabled={!dirty || busy}>Сохранить</Btn>}
           </span>
         </div>
-        <table className="fx-table">
+        <table className="fx-table" style={{ tableLayout: 'fixed' }}>
+          <colgroup><col style={{ width: 150 }} /><col style={{ width: 120 }} /><col /><col style={{ width: 180 }} /><col style={{ width: 40 }} /></colgroup>
           <thead><tr><th>Тип объекта</th><th>Дисциплина</th><th>Схема</th><th>Версия</th><th /></tr></thead>
           <tbody>
             {rows.map((b, i) => {
