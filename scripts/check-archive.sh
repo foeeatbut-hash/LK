@@ -60,7 +60,13 @@ for d in packages/core packages/selection apps/lkout apps/lkin; do
   (cd "$SRC/$d" && npm ci --no-audit --no-fund --loglevel=error)
 done
 
-log "3. Проверка типов"
+log "3. Сборка (prisma generate входит в сборку LKIN)"
+(cd "$SRC/apps/lkout" && npm run build)
+(cd "$SRC/apps/lkin" && npm run build)
+[ -f "$SRC/apps/lkin/dist/server.cjs" ] || fail "LKIN: нет dist/server.cjs после сборки"
+[ -d "$SRC/apps/lkout/dist" ] || fail "LKOUT: нет dist после сборки"
+
+log "4. Проверка типов (после сборки: клиенты prisma создаёт она)"
 if [ -z "${SKIP_TYPES:-}" ]; then
   for d in packages/core packages/selection apps/lkout apps/lkin; do
     echo "tsc: $d"
@@ -69,12 +75,6 @@ if [ -z "${SKIP_TYPES:-}" ]; then
 else
   echo "пропущено (SKIP_TYPES)"
 fi
-
-log "4. Сборка (prisma generate входит в сборку LKIN)"
-(cd "$SRC/apps/lkout" && npm run build)
-(cd "$SRC/apps/lkin" && npm run build)
-[ -f "$SRC/apps/lkin/dist/server.cjs" ] || fail "LKIN: нет dist/server.cjs после сборки"
-[ -d "$SRC/apps/lkout/dist" ] || fail "LKOUT: нет dist после сборки"
 
 wait_http() { # url, ожидаемые коды (через |), секунды, имя
   local url="$1" ok="$2" max="$3" name="$4" code=000 i
