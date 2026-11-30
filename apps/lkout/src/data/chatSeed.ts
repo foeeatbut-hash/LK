@@ -181,7 +181,7 @@ function avicenna(): ChatThread {
     for (let k = 0; k < per; k += 1) {
       const [author, text] = qa[i % qa.length];
       const hh = 9 + Math.floor(k / 2) + (k % 2 === 0 ? 0 : 0);
-      const mm = (k * 11 + day) % 60;
+      const mm = (k % 2) * 25 + (day % 20);
       const m = b.add(author, at(day, hh, mm), `${text}${i >= qa.length ? ` (уточнение ${i - qa.length + 1})` : ''}`);
       if (!pinnedSet && i === 3) {
         m.pinnedAt = at(day, hh, mm + 1);
@@ -208,10 +208,10 @@ function avicenna(): ChatThread {
     dead.deletedAt = '2026-11-13T10:00:00.000Z';
   }
   // Свежие: три непрочитанных от ВЕЗА с упоминанием.
-  b.add(SERGEY, at(26, 10, 5), 'Анна, Павел — выслал обновлённую спецификацию на #З-399, нужны ваши замечания по #поз-2 до конца дня.', {
+  b.add(SERGEY, at(26, 15, 5), 'Анна, Павел — выслал обновлённую спецификацию на #З-399, нужны ваши замечания по #поз-2 до конца дня.', {
     mentions: ['u-designer-owner'],
   });
-  b.add(ELENA, at(26, 10, 40), 'Коллеги, срок поставки уточнила: 6 недель с момента подписания. Подтверждаю по счёту.', {
+  b.add(ELENA, at(26, 15, 40), 'Коллеги, срок поставки уточнила: 6 недель с момента подписания. Подтверждаю по счёту.', {
     attachments: [
       {
         type: 'request',
@@ -221,7 +221,7 @@ function avicenna(): ChatThread {
       },
     ],
   });
-  b.add(SERGEY, at(26, 11, 2), 'И ещё: приложил чертёж габаритов под согласование с АР.', { attachments: [DWG] });
+  b.add(SERGEY, at(26, 16, 2), 'И ещё: приложил чертёж габаритов под согласование с АР.', { attachments: [DWG] });
   const last = b.messages[b.messages.length - 1];
   return {
     id: 'thread-avicenna',
