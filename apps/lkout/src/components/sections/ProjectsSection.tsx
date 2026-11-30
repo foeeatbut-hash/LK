@@ -271,7 +271,7 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
                       onClick={() => onOpenProjectRequests(proj.id)}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[var(--accent-text)] bg-[var(--accent-soft)] hover:bg-[var(--sel)] rounded-md transition-colors whitespace-nowrap cursor-pointer"
                     >
-                      <span>Заявки рядом</span>
+                      <span>Заявки проекта</span>
                       <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                     {canCreate && !proj.archived && (

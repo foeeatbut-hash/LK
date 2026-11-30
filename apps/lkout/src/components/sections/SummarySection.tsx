@@ -3,7 +3,6 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Calculator,
-  Columns2,
   FilePenLine,
   FolderKanban,
   MessageSquare,
@@ -79,7 +78,6 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
       projectLabel?: string;
       actionLabel: string;
       onAction: () => void;
-      onBeside: () => void;
     }[] = [];
 
     for (const req of scopedRequests) {
@@ -102,7 +100,6 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
         projectLabel: scope === 'all' ? proj?.shortName || proj?.name : undefined,
         actionLabel: core === 'draft' ? 'Дополнить' : core === 'published' ? 'Принять результат' : 'Ответить',
         onAction: () => onOpenRequest(req.id, false),
-        onBeside: () => onOpenRequest(req.id, true),
       });
     }
 
@@ -122,7 +119,6 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
         projectLabel: scope === 'all' ? proj?.shortName || proj?.name : undefined,
         actionLabel: 'Ответить',
         onAction: () => onOpenThread(thread.id, false),
-        onBeside: () => onOpenThread(thread.id, true),
       });
     }
 
@@ -260,15 +256,6 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
                         className="px-2.5 py-1 text-xs font-medium rounded border border-[var(--line-2)] bg-[var(--surface)] hover:bg-[var(--sel)] text-[var(--text)] cursor-pointer whitespace-nowrap"
                       >
                         {item.actionLabel}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={item.onBeside}
-                        title="Открыть во второй панели рядом"
-                        aria-label={`Открыть рядом: ${item.title}`}
-                        className="p-1.5 text-[var(--text-3)] hover:text-[var(--text)] hover:bg-[var(--sel)] rounded cursor-pointer"
-                      >
-                        <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     </div>
                   </li>
@@ -422,7 +409,7 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
             <div className="pt-2 flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => onOpenSection('calculations', { beside: false })}
+                onClick={() => onOpenSection('calculations')}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border border-[var(--line-2)] bg-[var(--surface)] hover:bg-[var(--hover)] text-[var(--text)] cursor-pointer"
               >
                 <span>Расчёты ОВиК</span>
@@ -430,11 +417,11 @@ export const SummarySection: React.FC<SummarySectionProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onOpenSection('selection', { beside: true })}
+                onClick={() => onOpenSection('selection')}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border border-[var(--line-2)] bg-[var(--surface)] hover:bg-[var(--hover)] text-[var(--text)] cursor-pointer"
               >
-                <Columns2 className="w-3 h-3" aria-hidden="true" />
-                <span>Подбор рядом</span>
+                <span>Подбор оборудования</span>
+                <ArrowRight className="w-3 h-3" aria-hidden="true" />
               </button>
             </div>
           </section>
