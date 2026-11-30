@@ -65,7 +65,8 @@ export class RepLinkStore {
 
   private save(): void {
     const tmp = `${this.filePath}.tmp.${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify({ repLinks: this.repLinks, applications: this.applications }, null, 2), 'utf8');
+    // Токены ссылок и данные заявителей — только для сервера.
+    fs.writeFileSync(tmp, JSON.stringify({ repLinks: this.repLinks, applications: this.applications }, null, 2), { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(tmp, this.filePath);
   }
 

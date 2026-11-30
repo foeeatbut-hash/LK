@@ -47,7 +47,7 @@ export function createMailTransport(dataDir: string, config = readSmtpConfigFrom
       async send(mail: OutgoingMail): Promise<void> {
         fs.mkdirSync(dataDir, { recursive: true });
         const line = `[${new Date().toLocaleString('ru-RU')}] Кому: ${mail.to}\nТема: ${mail.subject}\n${mail.text}\n\n`;
-        fs.appendFileSync(outboxFile, line, 'utf8');
+        fs.appendFileSync(outboxFile, line, { encoding: 'utf8', mode: 0o600 });
         console.log(`\nПисьмо для ${mail.to}: ${mail.subject}\n  ${mail.text}\n`);
       },
       close() {},

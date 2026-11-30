@@ -38,6 +38,8 @@ const RPC_TO_OP: Record<string, { operation: string; phase?: 'start' | 'chunk' |
   projectFilesUploadDone: { operation: 'upload', phase: 'done' },
 };
 
+const READ_OPERATIONS = new Set(['list', 'stat', 'versions']);
+
 const UNAVAILABLE_MSG = 'Файлы временно недоступны';
 const HTTP_BY_CODE: Record<StorageErrorCode, number> = {
   unauthorized: 401, forbidden: 403, not_found: 404, conflict: 409, invalid_request: 400, internal: 502,
@@ -85,6 +87,11 @@ export async function handleProjectFilesRpc(req: IncomingMessage, res: ServerRes
   }
 
   const spec = RPC_TO_OP[name];
+  // Роль «наблюдатель» читает файлы, но не меняет: загрузка, перенос, переименование и удаление закрыты.
+  if (!READ_OPERATIONS.has(spec.operation) && auth.user.role === 'designer_viewer') {
+    deps.sendJson(res, 403, { ok: false, code: 'FORBIDDEN', message: 'У роли «наблюдатель» файлы доступны только для чтения.' });
+    return;
+  }
   const { projectId: _pid, path: relPath, ...restArgs } = payload;
   const storageBody = {
     serviceKey: deps.serviceKeyStore.getOutgoingKey('lkout_to_lkin'),

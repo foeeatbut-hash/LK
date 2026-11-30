@@ -63,6 +63,7 @@ const COOKIE = 'lk_session';
 const SESSION_DAYS = 30;
 const MAX_BODY = 5 * 1024 * 1024;
 const MAX_PASSWORD_LENGTH = 200;
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
 
 let sessions: Record<string, StoredSession> = {};
 let storage: LkoutStorage;
@@ -399,6 +400,9 @@ const RATE_RULES: Record<string, { limit: number; windowMs: number }> = {
   requestPasswordReset: { limit: 5, windowMs: 10 * 60_000 },
   requestNewInviteLink: { limit: 5, windowMs: 10 * 60_000 },
   validateInviteToken: { limit: 30, windowMs: 10 * 60_000 },
+  'rep-links:view': { limit: 60, windowMs: 10 * 60_000 },
+  'rep-links:send-code': { limit: 10, windowMs: 10 * 60_000 },
+  'rep-links:register': { limit: 10, windowMs: 10 * 60_000 },
 };
 const rateHits = new Map<string, number[]>();
 
@@ -838,6 +842,17 @@ async function handlePublicRepLinks(req: IncomingMessage, res: ServerResponse, p
   const parts = pathname.split('/').filter(Boolean); // ['api', 'rep-links', token, action?]
   const token = safeDecode(parts[2] ?? '') ?? '';
   const action = parts[3] ?? '';
+  // Страницы по ссылке открыты всем: без ограничения по адресу через них можно рассылать письма и подбирать коды.
+  const repRetry = rateLimited(`rep-links:${action || 'view'}`, clientIp(req));
+  if (repRetry > 0) {
+    sendJson(
+      res,
+      429,
+      { ok: false, code: 'TOO_MANY', message: 'Слишком много попыток. Повторите позже.', retryAfterSec: repRetry },
+      { 'Retry-After': String(repRetry) },
+    );
+    return;
+  }
   const link = repLinkStore.findActiveByToken(token);
   if (!link) {
     sendJson(res, 410, {
@@ -863,7 +878,7 @@ async function handlePublicRepLinks(req: IncomingMessage, res: ServerResponse, p
       return;
     }
     const email = (body.email ?? '').trim().toLowerCase();
-    if (!email || !email.includes('@')) {
+    if (!EMAIL_RE.test(email)) {
       sendJson(res, 400, { ok: false, code: 'VALIDATION', message: 'Укажите корректную почту.' });
       return;
     }
@@ -912,7 +927,8 @@ async function handlePublicRepLinks(req: IncomingMessage, res: ServerResponse, p
     const inn = (body.inn ?? '').trim();
     const city = (body.city ?? '').trim() || link.region;
     const phone = (body.phone ?? '').trim();
-    if (fullName.length < 3 || !email.includes('@') || !orgName || (body.password ?? '').length < 8 || !body.consentAccepted) {
+    const passwordLen = (body.password ?? '').length;
+    if (fullName.length < 3 || !EMAIL_RE.test(email) || !orgName || passwordLen < 8 || passwordLen > MAX_PASSWORD_LENGTH || !body.consentAccepted) {
       sendJson(res, 400, { ok: false, code: 'VALIDATION', message: 'Заполните обязательные поля анкеты.' });
       return;
     }
@@ -927,9 +943,9 @@ async function handlePublicRepLinks(req: IncomingMessage, res: ServerResponse, p
       return;
     }
     const nowIso = new Date().toISOString();
-    const orgId = `org-pending-${Date.now()}`;
+    const orgId = `org-pending-${randomBytes(8).toString('hex')}`;
     db.organizations.push({ id: orgId, name: orgName, city, isVeza: false, ...(inn ? { inn } : {}) } as any);
-    const userId = `u-${Date.now()}`;
+    const userId = `u-${randomBytes(8).toString('hex')}`;
     const initials = fullName
       .split(/\s+/)
       .slice(0, 2)
@@ -1258,7 +1274,14 @@ const server = createServer((req, res) => {
   if (fileMatch) { void handleProjectFileStream(req, res, safeDecode(fileMatch[1]) ?? '', fileMatch[2], url, storageProxyDeps); return; }
   const match = url.pathname.match(/^\/api\/rpc\/([A-Za-z]+)$/);
   if (match) {
-    if (isProjectFilesRpc(match[1])) { void handleProjectFilesRpc(req, res, match[1], storageProxyDeps); return; }
+    if (isProjectFilesRpc(match[1])) {
+      if (crossSiteOrigin(req)) {
+        sendJson(res, 403, { code: 'FORBIDDEN', message: 'Запрос с другого сайта отклонён.' });
+        return;
+      }
+      void handleProjectFilesRpc(req, res, match[1], storageProxyDeps);
+      return;
+    }
     handleRpc(req, res, match[1]).catch((err) => {
       console.error('Необработанная ошибка запроса:', err);
       if (!res.headersSent) sendJson(res, 500, { code: 'NETWORK', message: 'Внутренняя ошибка сервера.' });

@@ -7,6 +7,10 @@ import { isOptionalMailKind, type MailKind, type OptionalMailKind } from './temp
 // Повторы по карточке R03: 1 мин, 5 мин, 30 мин, 2 ч.
 export const MAIL_RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000, 7_200_000] as const;
 export const MAIL_RATE_LIMIT_PER_MIN = 30;
+export const MAIL_SENT_KEEP_MS = 24 * 60 * 60_000;
+export const MAIL_FAILED_KEEP_MS = 7 * 24 * 60 * 60_000;
+/** Письма с кодами, ссылками входа и сброса после отправки хранить в открытом виде незачем. */
+const SENSITIVE_KINDS = new Set<string>(['code', 'invite', 'reset', 'access']);
 
 export interface MailQueueRecord {
   id: string;
@@ -70,15 +74,32 @@ export class MailOutbox {
       this.queue = Array.isArray(parsed.queue) ? parsed.queue : [];
       this.prefsByUser = parsed.prefsByUser ?? {};
     } catch {
+      // Повреждённый файл не стираем молча: откладываем в сторону, чтобы его можно было разобрать.
+      try {
+        fs.renameSync(this.filePath, `${this.filePath}.corrupt-${Date.now()}`);
+      } catch {
+        // не получилось переименовать — начнём с пустой очереди
+      }
       this.queue = [];
       this.prefsByUser = {};
     }
   }
 
+  /** Очередь не копит историю: отправленные удаляются через сутки, неудавшиеся — через неделю. */
+  private prune(nowMs: number): boolean {
+    const before = this.queue.length;
+    this.queue = this.queue.filter((r) => {
+      if (r.sentAt) return nowMs - Date.parse(r.sentAt) < MAIL_SENT_KEEP_MS;
+      if (r.failedAt) return nowMs - Date.parse(r.failedAt) < MAIL_FAILED_KEEP_MS;
+      return true;
+    });
+    return this.queue.length !== before;
+  }
+
   private save(): void {
     const tmp = `${this.filePath}.tmp.${process.pid}`;
     const data: MailStoreFile = { queue: this.queue, prefsByUser: this.prefsByUser };
-    fs.writeFileSync(tmp, JSON.stringify(data), 'utf8');
+    fs.writeFileSync(tmp, JSON.stringify(data), { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(tmp, this.filePath);
   }
 
@@ -165,6 +186,9 @@ export class MailOutbox {
         try {
           await this.transport.send(rec.mail);
           rec.sentAt = new Date(nowMs).toISOString();
+          if (SENSITIVE_KINDS.has(rec.kind)) {
+            rec.mail = { to: rec.mail.to, subject: rec.mail.subject, text: '[текст удалён после отправки]' };
+          }
           this.sentTimestamps.push(nowMs);
           sent++;
           changed = true;
@@ -183,6 +207,7 @@ export class MailOutbox {
         }
       }
 
+      if (this.prune(nowMs)) changed = true;
       if (changed) this.save();
       return { sent, failed };
     } finally {
