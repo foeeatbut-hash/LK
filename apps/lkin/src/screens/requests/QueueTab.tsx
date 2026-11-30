@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { REQUEST_EXTERNAL_LABELS, type RequestStatus } from '@veza/core';
 import { Search, UserCheck } from 'lucide-react';
+import { kindLabel } from './labels';
 import { SlaBar, type StaffSlaView } from './SlaBar';
 
 export type QueueFilter = 'all' | 'mine' | 'unassigned' | 'overdue';
@@ -96,7 +97,7 @@ export function QueueTab({
         )}
         <select className="fx-input h-7 w-40" value={eqClass} onChange={(e) => onClassChange(e.target.value)} aria-label="Класс оборудования">
           <option value="">Все классы</option>
-          {classes.map((c) => <option key={c} value={c}>{c}</option>)}
+          {classes.map((c) => <option key={c} value={c}>{kindLabel(c)}</option>)}
         </select>
         <div className="relative flex-1 min-w-[160px] max-w-xs">
           <Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-[var(--flux-text-muted)]" />

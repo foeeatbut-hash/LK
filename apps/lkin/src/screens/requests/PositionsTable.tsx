@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { POSITION_LABELS, type PositionStatus, type VerificationDecision } from '@veza/core';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { kindLabel } from './labels';
 import type { DecisionDiffItem, DecisionMode } from './DecisionDialog';
 
 export interface StaffPositionDecisionView {
@@ -70,7 +71,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({ positions, busyI
                     {pos.systemTag}
                   </td>
                   <td>
-                    <div className="truncate">{pos.kind}{pos.execution ? ` · ${pos.execution}` : ''}</div>
+                    <div className="truncate">{kindLabel(pos.kind)}{pos.execution ? ` · ${pos.execution}` : ''}</div>
                     {point && <div className="text-xs text-[var(--flux-text-muted)] tabular-nums">{point}</div>}
                   </td>
                   <td className="truncate">{pos.model || <span className="text-[var(--flux-text-faint)]">—</span>}</td>

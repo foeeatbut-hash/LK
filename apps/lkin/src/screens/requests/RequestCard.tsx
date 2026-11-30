@@ -4,6 +4,7 @@ import { SlaBar, type StaffSlaView } from './SlaBar';
 import { DecisionDialog, type DecisionMode, type DecisionPayload } from './DecisionDialog';
 import { PositionsTable, type StaffPositionItem } from './PositionsTable';
 import { ResultVersions } from './ResultVersions';
+import { RequestTabs } from './RequestTabs';
 
 export interface RequestEventItem { id?: string; at?: string; createdAt?: string; actorName?: string; summary?: string; type?: string }
 export interface StaffRequestDetail {
@@ -97,10 +98,17 @@ export const RequestCard: React.FC<RequestCardProps> = ({ requestId, onBack }) =
         </div>
       )}
 
-      <div className="flex gap-1 border-b border-[var(--flux-line)] pb-2 text-xs" role="tablist">
-        {([['positions', `Позиции (${data.positions.length})`], ['versions', `Версии (${data.resultVersions.length})`], ['journal', `Журнал (${data.events.length})`]] as const).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`fx-btn fx-btn-sm ${tab === id ? 'fx-btn-primary' : ''}`}>{label}</button>
-        ))}
+      <div className="-mx-4">
+        <RequestTabs
+          label="Разделы заявки"
+          value={tab}
+          onChange={(id: 'positions' | 'versions' | 'journal') => setTab(id)}
+          tabs={[
+            { id: 'positions' as const, label: 'Позиции', count: data.positions.length },
+            { id: 'versions' as const, label: 'Версии', count: data.resultVersions.length },
+            { id: 'journal' as const, label: 'Журнал', count: data.events.length },
+          ]}
+        />
       </div>
 
       {tab === 'positions' && (

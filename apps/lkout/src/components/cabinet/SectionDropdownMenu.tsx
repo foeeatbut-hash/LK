@@ -1,3 +1,5 @@
+import { REQUEST_EXTERNAL_LABELS } from '@veza/core';
+import { resolveCoreStatus, type ExtendedSelectionRequest } from '../sections/DesignerRequestFlow';
 import React from 'react';
 import {
   ArrowRight,
@@ -319,13 +321,7 @@ export const SectionDropdownMenu: React.FC<SectionDropdownMenuProps> = ({
                       {r.title}
                     </p>
                     <p className="text-[11px] text-[var(--text-3)]">
-                      {r.status === 'draft'
-                        ? 'Черновик'
-                        : r.status === 'preliminary'
-                          ? 'Предварительный подбор'
-                          : r.status === 'exact_review'
-                            ? 'На проверке инженера'
-                            : 'Готово ТКП'}{' '}
+                      {REQUEST_EXTERNAL_LABELS[resolveCoreStatus(r as ExtendedSelectionRequest)]}{' '}
                       · {r.items.length} поз.
                     </p>
                   </div>

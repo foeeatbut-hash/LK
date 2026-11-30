@@ -9,6 +9,7 @@ import { AllTab, type AllFilters, type RegistryRequestRow } from './AllTab';
 import { AccessTab } from './AccessTab';
 import { SummaryTab } from './SummaryTab';
 import { RequestCard } from './RequestCard';
+import { RequestTabs } from './RequestTabs';
 
 type TabId = 'queue' | 'mine' | 'all' | 'access' | 'summary';
 
@@ -133,13 +134,16 @@ export default function RequestsScreen() {
 
   return (
     <div className="flex flex-col h-full bg-[var(--flux-surface)] text-[var(--flux-text)]">
-      <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-[var(--flux-line)]">
-        <div className="flex items-center gap-1" role="tablist" aria-label="Разделы заявок">
-          {tabs.map((t) => (
-            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id && !selectedId} onClick={() => { setSelectedId(null); setTab(t.id); }} className={`fx-btn fx-btn-sm ${tab === t.id && !selectedId ? 'fx-btn-primary' : ''}`}>{t.label}</button>
-          ))}
+      <div className="flex items-end justify-between gap-2 pr-4">
+        <div className="flex-1 min-w-0">
+          <RequestTabs
+            label="Разделы заявок"
+            value={selectedId ? null : tab}
+            onChange={(id) => { setSelectedId(null); setTab(id); }}
+            tabs={tabs.map((t) => ({ ...t, count: t.id === 'queue' ? queueItems.length : undefined }))}
+          />
         </div>
-        <button type="button" onClick={() => (tab === 'all' ? void loadAll() : void loadQueue())} className="fx-btn fx-btn-sm"><RefreshCw className="w-3.5 h-3.5 mr-1" />Обновить</button>
+        <button type="button" onClick={() => (tab === 'all' ? void loadAll() : void loadQueue())} className="fx-btn fx-btn-sm mb-1 shrink-0"><RefreshCw className="w-3.5 h-3.5 mr-1" />Обновить</button>
       </div>
 
       {offlineMsg && (
