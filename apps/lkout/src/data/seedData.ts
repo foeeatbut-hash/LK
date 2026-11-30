@@ -15,6 +15,7 @@ import type {
   VezaCatalogUnit,
 } from '../types/hvac';
 import { programCatalogUnits } from '../utils/vezaProgramAdapter';
+import { buildInitialThreads } from './chatSeed';
 
 export const ORGANIZATIONS: Organization[] = [
   {
@@ -670,80 +671,7 @@ export const INITIAL_CALCULATIONS: SavedCalculation[] = [
   },
 ];
 
-export const INITIAL_THREADS: ChatThread[] = [
-  {
-    id: 'thread-nevsky',
-    projectId: 'proj-nevsky',
-    requestId: 'req-0418',
-    section: 'ОВиК',
-    subject: 'ЗВ-2026-0418 · П1 · габариты камеры и выемка фильтра',
-    vezaSpecialist: 'Сергей Лаптев',
-    vezaRole: 'Ведущий инженер ОВиК · ВЕЗА',
-    vezaPhoneExt: '+7 (495) 980-07-48, доб. 214',
-    unreadCount: 1,
-    updatedAt: '2026-11-24T11:12:00.000Z',
-    turn: 'designer',
-    messages: [
-      {
-        id: 'm-1',
-        sender: 'user',
-        authorId: 'u-designer-owner',
-        authorName: 'Анна Котова',
-        authorInitials: 'АК',
-        authorRole: 'ГИП ОВиК · Югпроект',
-        timestamp: '2026-11-24T08:25:00.000Z',
-        text: 'Сергей, добрый день! Собрала черновик по БЦ «Невский Квартал» — пока известен только расход 6 500 м³/ч, аэродинамику сети доделаем к пятнице. Подскажите, пройдёт ли ВЕРОСА-300-075 по габаритам в камеру 4,2×2,8 м?',
-        attachment: {
-          type: 'request',
-          refId: 'req-0418',
-          label: 'Черновик ЗВ-2026-0418 · П1, В1',
-          meta: 'L = 6 500 м³/ч · Напор ΔP уточняется',
-        },
-      },
-      {
-        id: 'm-2',
-        sender: 'veza',
-        authorId: 'u-veza-engineer',
-        authorName: 'Сергей Лаптев',
-        authorInitials: 'СЛ',
-        authorRole: 'ОВиК · ВЕЗА',
-        timestamp: '2026-11-24T11:12:00.000Z',
-        text: 'Анна, здравствуйте! Да, при L = 6 500 м³/ч с роторным рекуператором ВЕРОСА-300-075 займёт 2 850 мм по длине + 900 мм зона обслуживания. Приложил габаритный чертёж для согласования с АР.',
-        attachment: {
-          type: 'file',
-          refId: 'file-dwg-p1',
-          label: 'Габаритный чертёж ВЕРОСА-300-075 П1.pdf',
-          meta: 'PDF · 1,4 МБ',
-        },
-      },
-    ],
-  },
-  {
-    id: 'thread-north-gate',
-    projectId: 'proj-north-gate',
-    requestId: 'req-0412',
-    section: 'ОВиК',
-    subject: 'ЗВ-2026-0412 · ЛК «Северные Ворота» · уточнение напора П2',
-    vezaSpecialist: 'Сергей Лаптев',
-    vezaRole: 'Ведущий инженер ОВиК · ВЕЗА',
-    vezaPhoneExt: '+7 (495) 980-07-48, доб. 214',
-    unreadCount: 1,
-    updatedAt: '2026-11-23T13:35:00.000Z',
-    turn: 'designer',
-    messages: [
-      {
-        id: 'm-3',
-        sender: 'veza',
-        authorId: 'u-veza-engineer',
-        authorName: 'Сергей Лаптев',
-        authorInitials: 'СЛ',
-        authorRole: 'ОВиК · ВЕЗА',
-        timestamp: '2026-11-23T13:35:00.000Z',
-        text: 'По предварительной заявке ЗВ-2026-0412 подготовили оценку для 12 000 м³/ч: ВЕРОСА-500-140, ориентировочная мощность привода 7,5 кВт при ΔP до 650 Па. Можете дополнить напор прямо в карточке заявки — пересчитаем рабочую точку за 15 минут.',
-      },
-    ],
-  },
-];
+export const INITIAL_THREADS: ChatThread[] = buildInitialThreads();
 
 export const INITIAL_EVENTS: AuditEvent[] = [
   {

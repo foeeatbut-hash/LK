@@ -534,7 +534,7 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, name: string
       }
     }
   }
-  if (outcome.ok && name === 'sendMessage' && session?.userId) {
+  if (outcome.ok && (name === 'sendMessage' || name === 'postChatMessage') && session?.userId) {
     const threadId = typeof args[0] === 'string' ? args[0] : '';
     const thr = getDb().threads.find((t) => t.id === threadId);
     if (thr?.projectId) {
