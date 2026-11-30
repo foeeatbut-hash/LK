@@ -527,6 +527,8 @@ console.log('\n10. Запись в версионные модели не обх
     'server/entityIdMigration.ts': { n: 2, why: 'миграция идентификаторов переписывает ключи и ссылки; содержимое записей то же, версия записи не растёт намеренно' },
     'server/fileSharing.ts': { n: 1, why: 'FileShare — не версионная модель' },
     'server/routes/fileSharing.ts': { n: 2, why: 'FileShare — не версионная модель' },
+    'server/e3bridge/journal.ts': { n: 4, why: 'E3BridgeJournal — служебная таблица моста E3 вне Prisma, без версии записи' },
+    'server/e3bridge/pairing.ts': { n: 2, why: 'E3BridgeToken — служебная таблица моста E3 вне Prisma, без версии записи' },
   });
 
   // 2. Вложенные записи: расширение видит только корневую операцию. Одиночный `update: {` без `create:`

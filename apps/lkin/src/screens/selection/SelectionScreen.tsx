@@ -30,7 +30,7 @@ export default function SelectionScreen() {
         <div className="text-sm font-semibold">Подбор</div>
         {(['fan', 'valve', 'heater'] as const).map((cls) => (
           <div key={cls} className="space-y-1">
-            <div className="text-[11px] uppercase text-[var(--flux-text-muted)]">{CLASS_LABEL[cls]}</div>
+            <div className="text-[11px] font-medium text-[var(--flux-text-muted)]">{CLASS_LABEL[cls]}</div>
             {grouped[cls].map((d) => (
               <button key={d.id} type="button" onClick={() => { setProgramId(d.id); setResult(null); setSelected(null); setComparePair(null); }}
                 className={`w-full text-left px-2 py-1 rounded text-xs ${programId === d.id ? 'bg-emerald-600/20 font-medium' : 'hover:bg-[var(--flux-hover)]'}`}>
