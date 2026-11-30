@@ -3,6 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Тема выставляется до первой отрисовки: без вспышки светлой темы у тех, кто выбрал тёмную.
+      (function () {
+        try {
+          var t = localStorage.getItem('veza_cabinet_theme_v1');
+          if (t !== 'dark' && t !== 'light') {
+            t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          }
+          var r = document.documentElement;
+          r.setAttribute('data-theme', t);
+          if (t === 'dark') r.classList.add('dark');
+        } catch (e) {}
+      })();
+    </script>
     <title>ВЕЗА — Портал и личный кабинет инженера ОВиК</title>
     <meta
       name="description"
