@@ -69,7 +69,7 @@ export default function DesignerPortalSettings() {
   return (
     <SectionShell title="Кабинет проектировщика" desc="Политика проверки, лимиты, сроки SLA и шаблон папок. Уже отправленные заявки живут по своему снимку настроек.">
       {offlineMsg && <div className="mb-3 px-3 py-2 rounded border border-amber-300 bg-amber-50 text-xs text-amber-800">{offlineMsg}</div>}
-      {errors[''] && <p className="text-xs text-red-600 mb-2">{errors['']}</p>}
+      {errors[''] && <p className="text-xs text-[var(--flux-bad-text)] mb-2">{errors['']}</p>}
 
       <div className="fx-set-group">
         <h3 className="fx-group-title">Лимиты</h3>
@@ -80,7 +80,7 @@ export default function DesignerPortalSettings() {
         <SettingRow title="Активных заявок на проектировщика" desc="От 1 до 50.">
           <input type="number" className={numInput} disabled={readOnly} value={draft.limits.designerActiveRequests} onChange={(e) => setDraft((p) => ({ ...p, limits: { ...p.limits, designerActiveRequests: Number(e.target.value) } }))} />
         </SettingRow>
-        {errors['limits.designerActiveRequests'] && <p className="text-xs text-red-600">{errors['limits.designerActiveRequests']}</p>}
+        {errors['limits.designerActiveRequests'] && <p className="text-xs text-[var(--flux-bad-text)]">{errors['limits.designerActiveRequests']}</p>}
       </div>
 
       <div className="fx-set-group">
@@ -126,7 +126,7 @@ export default function DesignerPortalSettings() {
         <span className="text-slate-500">Изменения применяются к новым заявкам; уже отправленные сохраняют свой снимок.</span>
         <div className="flex gap-2">
           <button type="button" disabled={!dirty || readOnly} onClick={() => { setDraft(cloneSettings(saved)); setErrors({}); }} className="px-3 py-1.5 rounded border dark:border-slate-700 disabled:opacity-40">Сбросить</button>
-          <button type="button" disabled={!dirty || readOnly} onClick={() => void handleSave()} className="px-3 py-1.5 rounded bg-blue-600 text-white font-medium disabled:opacity-40">{saving ? 'Сохранение…' : 'Сохранить'}</button>
+          <button type="button" disabled={!dirty || readOnly} onClick={() => void handleSave()} className="fx-btn fx-btn-primary fx-btn-sm font-medium disabled:opacity-40">{saving ? 'Сохранение…' : 'Сохранить'}</button>
         </div>
       </div>
     </SectionShell>

@@ -104,7 +104,7 @@ export function QueueTab({
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-auto">
+      <div className="flex-1 min-h-0 overflow-auto @container">
         {loading && items.length === 0 ? (
           <div className="p-4 flex flex-col gap-2" aria-busy="true">
             {Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-11 rounded bg-[var(--flux-sel)] animate-pulse" />)}
@@ -125,18 +125,18 @@ export function QueueTab({
                     {row.code || row.requestId}
                     {isNew && <span className="fx-badge fx-badge-accent ml-1">новая</span>}
                   </div>
-                  <div className="flex-1 min-w-0">
+                  <div className="flex-1 min-w-[9rem]">
                     <div className="truncate font-medium">{row.projectName || row.title}</div>
                     <div className="truncate text-xs text-[var(--flux-text-muted)]">{row.orgName}{row.region ? ` · ${row.region}` : ''}</div>
                   </div>
-                  <div className="w-32 shrink-0 hidden lg:block truncate" title={`Проектировщик видит: ${ext}`}>
+                  <div className="w-32 shrink-0 hidden @4xl:block truncate" title={`Проектировщик видит: ${ext}`}>
                     <div>{STATUS_LABELS[row.status] ?? row.status}</div>
                     <div className="text-[11px] text-[var(--flux-text-muted)] truncate">{ext}</div>
                   </div>
-                  <div className="w-24 shrink-0"><span className={`fx-st ${row.turn === 'veza' ? 'fx-st-warn' : 'fx-st-ok'}`}>{row.turn === 'veza' ? 'ВЕЗА' : 'Проектировщик'}</span></div>
-                  <div className="w-32 min-w-0 hidden md:block truncate text-[var(--flux-text-muted)]">{row.assignedStaffName || 'Не назначен'}</div>
-                  <div className="w-40 min-w-0 hidden xl:block truncate text-xs text-[var(--flux-text-muted)] tabular-nums">{formatPositions(row.positionCounts)}</div>
-                  <div className="shrink-0 flex items-center gap-1 relative" onClick={(e) => e.stopPropagation()}>
+                  <div className="w-32 shrink-0 truncate"><span className={`fx-st ${row.turn === 'veza' ? 'fx-st-warn' : 'fx-st-ok'}`}>{row.turn === 'veza' ? 'ВЕЗА' : 'Проектировщик'}</span></div>
+                  <div className="w-32 min-w-0 hidden @2xl:block truncate text-[var(--flux-text-muted)]">{row.assignedStaffName || 'Не назначен'}</div>
+                  <div className="w-44 min-w-0 hidden @6xl:block truncate text-xs text-[var(--flux-text-muted)] tabular-nums">{formatPositions(row.positionCounts)}</div>
+                  <div className="shrink-0 w-60 flex items-center justify-end gap-1 relative" onClick={(e) => e.stopPropagation()}>
                     {canAccept && <button type="button" className="fx-btn fx-btn-primary fx-btn-sm" disabled={busyId === row.requestId} onClick={() => void run(row.requestId, () => onAccept(row.requestId))}>Принять</button>}
                     {canAssign && (
                       <button type="button" className="fx-btn fx-btn-sm" disabled={busyId === row.requestId} onClick={() => setAssignFor(assignFor === row.requestId ? null : row.requestId)}>
