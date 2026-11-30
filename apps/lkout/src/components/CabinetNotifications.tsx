@@ -5,7 +5,6 @@ import {
   Check,
   CheckCheck,
   CheckCircle2,
-  Columns2,
   EyeOff,
   FilePenLine,
   MessageSquare,
@@ -375,7 +374,7 @@ export const CabinetNotifications: React.FC<CabinetNotificationsProps> = ({
                           {/* Primary clickable body */}
                           <button
                             type="button"
-                            onClick={() => onOpenTarget(item, 'here')}
+                            onClick={(e) => onOpenTarget(item, e.shiftKey || e.ctrlKey || e.metaKey ? 'beside' : 'here')}
                             className="text-left w-full group cursor-pointer rounded"
                           >
                             <p className="text-[13px] font-semibold text-[var(--text)] group-hover:text-[var(--accent-text)] transition-colors leading-snug">
@@ -424,15 +423,6 @@ export const CabinetNotifications: React.FC<CabinetNotificationsProps> = ({
                                 ) : (
                                   <span>Открыть заявку</span>
                                 )}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onOpenTarget(item, 'beside')}
-                                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-2)] hover:text-[var(--text)] cursor-pointer whitespace-nowrap"
-                                title="Открыть во второй панели рядом"
-                              >
-                                <Columns2 className="w-3 h-3" aria-hidden="true" />
-                                <span>Рядом</span>
                               </button>
                             </div>
 

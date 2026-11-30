@@ -209,3 +209,176 @@ input[inputmode="decimal"] {
     scroll-behavior: auto !important;
   }
 }
+
+/* ── Рабочая область: две панели (docs/lkout/workspace-split.md) ── */
+:root {
+  --ws-ease: cubic-bezier(0.2, 0, 0, 1);
+  --ws-dur: 200ms;
+}
+
+.ws-split .ws-pane-primary {
+  transition: flex-basis var(--ws-dur) var(--ws-ease);
+}
+.ws-split[data-dragging="true"] .ws-pane-primary,
+.ws-split[data-dragging="true"] .ws-divider {
+  transition: none;
+}
+.ws-split[data-dragging="true"] {
+  cursor: col-resize;
+  user-select: none;
+}
+.ws-split[data-dragging="true"] .ws-pane {
+  pointer-events: none;
+}
+
+.ws-pane-secondary {
+  animation: ws-pane-in var(--ws-dur) var(--ws-ease) both;
+}
+.ws-pane-secondary.ws-leaving {
+  animation: ws-pane-out var(--ws-dur) var(--ws-ease) both;
+  pointer-events: none;
+}
+.ws-content {
+  animation: ws-content-in 160ms var(--ws-ease) both;
+}
+.ws-menu {
+  animation: ws-content-in 120ms var(--ws-ease) both;
+}
+
+@keyframes ws-pane-in {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ws-pane-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateX(16px); }
+}
+@keyframes ws-content-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Разделитель: зона захвата 13 px, линия 1 px, ручка по центру. */
+.ws-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--ws-ratio);
+  width: 13px;
+  margin-left: -6px;
+  z-index: 5;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+  transition: left var(--ws-dur) var(--ws-ease);
+}
+.ws-divider-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 6px;
+  width: 1px;
+  background: var(--line);
+  transition: background-color 120ms, width 120ms, left 120ms;
+}
+.ws-divider-grip {
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 5px;
+  height: 36px;
+  margin-top: -18px;
+  border-radius: 3px;
+  background: var(--line-2);
+  border: 1px solid var(--surface);
+  opacity: 0;
+  transition: opacity 120ms, background-color 120ms;
+}
+.ws-divider:hover .ws-divider-line,
+.ws-divider:focus-visible .ws-divider-line,
+.ws-divider[data-active="true"] .ws-divider-line {
+  left: 5px;
+  width: 3px;
+  background: var(--accent);
+}
+.ws-divider:hover .ws-divider-grip,
+.ws-divider:focus-visible .ws-divider-grip,
+.ws-divider[data-active="true"] .ws-divider-grip {
+  opacity: 1;
+  background: var(--accent);
+}
+.ws-divider-badge {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  background: var(--text);
+  color: var(--surface);
+  pointer-events: none;
+}
+.ws-ticks {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 10px;
+  pointer-events: none;
+  z-index: 4;
+}
+.ws-tick {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  height: 6px;
+  background: var(--text-3);
+  transition: height 100ms, background-color 100ms;
+}
+.ws-tick[data-on="true"] {
+  height: 10px;
+  width: 2px;
+  margin-left: -0.5px;
+  background: var(--accent);
+}
+
+/* Подсветка зоны сброса при перетаскивании вкладки. */
+.ws-drop {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  margin: 0 6px;
+  z-index: 6;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  opacity: 0.96;
+  transition: left 160ms var(--ws-ease), width 160ms var(--ws-ease), right 160ms var(--ws-ease);
+  animation: ws-content-in 140ms var(--ws-ease) both;
+}
+.ws-drop-label {
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--accent);
+  color: var(--accent-on);
+}
+.ws-ghost {
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-pane-secondary, .ws-pane-secondary.ws-leaving, .ws-content, .ws-menu, .ws-drop {
+    animation: none !important;
+  }
+  .ws-split .ws-pane-primary, .ws-divider { transition: none !important; }
+}
