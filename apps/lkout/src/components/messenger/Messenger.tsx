@@ -699,10 +699,6 @@ export const Messenger: React.FC<MessengerProps> = ({
               />
             )}
 
-            {sync.state.hasMoreBefore && messages.length > 0 && (
-              <p className="pointer-events-none absolute top-1 inset-x-0 text-center text-[11px] text-[var(--text-3)]">Загружаем историю…</p>
-            )}
-
             {view.unreadAbove && (
               <button
                 type="button"

@@ -446,7 +446,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           onSelect={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
-          placeholder="Сообщение. Enter — отправить, Shift+Enter — новая строка"
+          placeholder="Сообщение"
+          title="Enter — отправить, Shift+Enter — новая строка"
+          aria-describedby={`chat-hint-${threadId}`}
           aria-autocomplete="list"
           aria-controls={match && suggestions.length ? listId : undefined}
           className="flex-1 min-w-0 resize-none px-3 py-2 text-sm leading-5 bg-[var(--surface)] text-[var(--text)] border border-[var(--line-2)] rounded-md focus:outline-none focus:border-[var(--accent)] placeholder:text-[var(--text-3)]"
@@ -464,6 +466,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           <span className="hidden sm:inline">Отправить</span>
         </button>
       </div>
+      <p id={`chat-hint-${threadId}`} className="sr-only">
+        Enter отправляет сообщение, Shift+Enter переносит строку, стрелка вверх в пустом поле правит последнее своё сообщение.
+      </p>
       {text.length > MAX_TEXT_LENGTH - 400 && (
         <p className={`mt-1 text-[11px] text-right ${text.length > MAX_TEXT_LENGTH ? 'text-[var(--rose-text)]' : 'text-[var(--text-3)]'}`}>
           {text.length} / {MAX_TEXT_LENGTH}

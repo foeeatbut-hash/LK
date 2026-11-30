@@ -1045,14 +1045,9 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
     }
   };
 
+  // Прочитанное отмечает сам мессенджер по мере прокрутки ленты.
   const handleSelectThread = async (threadId: string) => {
     setActiveThreadId(threadId);
-    try {
-      await markThreadRead(threadId);
-      await reloadCabinet(true);
-    } catch (err) {
-      showActionError(err);
-    }
   };
 
   const handleSendMessage = async (
@@ -1472,15 +1467,15 @@ export const VezaCabinetApp: React.FC<VezaCabinetAppProps> = ({
         return (
           <CommunicationSection
             threads={data.threads}
+            projects={data.projects}
+            currentUser={data.currentUser}
             activeThreadId={activeThreadId}
             requests={data.requests}
             prefillMessage={chatPrefill}
             onConsumePrefill={() => setChatPrefill(null)}
-            onSelectThread={(id) => {
-              void handleSelectThread(id);
-            }}
-            onSendMessage={(threadId, text, attachment) => {
-              void handleSendMessage(threadId, text, attachment);
+            onSelectThread={setActiveThreadId}
+            onChanged={() => {
+              void reloadCabinet(true);
             }}
             onOpenRequestFromChat={(reqId) => {
               const req = data.requests.find((r) => r.id === reqId);
