@@ -1146,7 +1146,13 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
       )}
 
       {/* Фильтр по этапу */}
-      <div role="group" aria-label="Фильтр заявок по этапу" className="flex flex-wrap items-center gap-1 p-1 bg-[var(--side)] border border-[var(--line)] rounded-lg">
+      <div
+        role="group"
+        aria-label="Фильтр заявок по этапу"
+        tabIndex={-1}
+        className="flex flex-nowrap items-center gap-1 p-1 bg-[var(--side)] border border-[var(--line)] rounded-lg overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        style={{ maskImage: 'linear-gradient(to right, #000 calc(100% - 20px), transparent)', WebkitMaskImage: 'linear-gradient(to right, #000 calc(100% - 20px), transparent)' }}
+      >
         {GROUPS.map((tab) => {
           const count = tab.id === 'all' ? requests.length : groupCounts[tab.id] ?? 0;
           return (
@@ -1154,8 +1160,8 @@ export const RequestsSection: React.FC<RequestsSectionProps> = ({
               key={tab.id}
               type="button"
               aria-pressed={statusFilter === tab.id}
-              onClick={() => setStatusFilter(tab.id)}
-              className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              onClick={(e) => { setStatusFilter(tab.id); e.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }}
+              className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 statusFilter === tab.id
                   ? 'bg-[var(--surface)] text-[var(--text)] border border-[var(--line)]'
                   : 'text-[var(--text-2)] hover:text-[var(--text)] border border-transparent'
