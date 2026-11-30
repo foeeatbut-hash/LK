@@ -173,13 +173,13 @@ export function SchemeBuilder({ projectId, schemes, perms, onChanged, initialId 
         </div>
         {!mine.length && <div className="tg-muted text-xs px-2 pb-2">В проекте нет своих схем</div>}
         {mine.map((s) => (
-          <button key={s.id} type="button" className="fx-li" aria-current={s.id === sel} onClick={() => { if (dirty && !window.confirm('Есть несохранённые изменения. Перейти?')) return; setSel(s.id); }}>
+          <button key={s.id} title={s.name} type="button" className="fx-li" aria-current={s.id === sel} onClick={() => { if (dirty && !window.confirm('Есть несохранённые изменения. Перейти?')) return; setSel(s.id); }}>
             <span className="truncate">{s.name}</span><span className="fx-n tg-mono">{s.versions.filter((v) => v.status === 'published').slice(-1)[0]?.version || 'черновик'}</span>
           </button>
         ))}
         {!!lib.length && <div className="fx-gh mt-2">Библиотека компании</div>}
         {lib.map((s) => (
-          <button key={s.id} type="button" className="fx-li" aria-current={s.id === sel} onClick={() => setSel(s.id)}>
+          <button key={s.id} title={s.name} type="button" className="fx-li" aria-current={s.id === sel} onClick={() => setSel(s.id)}>
             <span className="truncate">{s.name}</span><span className="fx-n tg-mono">{s.versions.filter((v) => v.status === 'published').slice(-1)[0]?.version || ''}</span>
           </button>
         ))}
@@ -298,12 +298,13 @@ function VersionsTab({ detail, verId, def, isDraft, changelog, setChangelog, ver
     <div className="p-4 overflow-auto tg-cols">
       <div className="tg-block">
         <div className="tg-h">История версий</div>
-        <table className="fx-table">
+        <table className="fx-table" style={{ tableLayout: 'fixed' }}>
+          <colgroup><col style={{ width: 72 }} /><col style={{ width: 112 }} /><col /><col style={{ width: 104 }} /></colgroup>
           <thead><tr><th>Версия</th><th>Статус</th><th>Что изменено</th><th>Опубликована</th></tr></thead>
           <tbody>
             {[...detail.versions].reverse().map((v) => (
               <tr key={v.id} aria-selected={v.id === verId} onClick={() => onPick(v.id)} className="cursor-pointer">
-                <td className="tg-mono">{v.version}</td><td>{STATUS_LABEL[v.status]}</td><td className="max-w-[320px] truncate" title={v.changelog}>{v.changelog || '—'}</td><td>{v.publishedAt ? new Date(v.publishedAt).toLocaleDateString('ru-RU') : '—'}</td>
+                <td className="tg-mono">{v.version}</td><td>{STATUS_LABEL[v.status]}</td><td className="truncate" title={v.changelog}>{v.changelog || '—'}</td><td>{v.publishedAt ? new Date(v.publishedAt).toLocaleDateString('ru-RU') : '—'}</td>
               </tr>
             ))}
           </tbody>

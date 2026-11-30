@@ -13,7 +13,7 @@ import { parsePastedItems, validateDictionary, type DictItem } from '../../taggi
 import type { Perms } from './SchemeBuilder';
 
 type StatusFilter = 'all' | 'active' | 'deprecated' | 'retired';
-const COLS = '96px minmax(150px,1.4fr) minmax(120px,1fr) 80px 96px 92px 92px 100px minmax(100px,1fr) 90px 32px';
+const COLS = '96px minmax(130px,1.4fr) minmax(110px,1fr) 72px 88px 88px 88px 96px minmax(90px,1fr) 84px 28px';
 
 interface Loaded { id: string; rev: number; projectId: string | null; items: DictItem[]; name: string; external: boolean; usedIn: Array<{ scheme: string; segment: string }> }
 
@@ -108,7 +108,7 @@ export function DictionariesTab({ projectId, overview, perms, onChanged }: { pro
 
   const mine = overview.dictionaries.filter((d) => d.projectId);
   const lib = overview.dictionaries.filter((d) => !d.projectId);
-  const item = (d: DictInfo) => <button key={d.id} type="button" className="fx-li" aria-current={d.id === sel} onClick={() => { if (dirty && !window.confirm('Есть несохранённые изменения. Перейти?')) return; setSel(d.id); }}><span className="truncate">{d.name}</span><span className="fx-n">{d.count}</span></button>;
+  const item = (d: DictInfo) => <button key={d.id} title={d.name} type="button" className="fx-li" aria-current={d.id === sel} onClick={() => { if (dirty && !window.confirm('Есть несохранённые изменения. Перейти?')) return; setSel(d.id); }}><span className="truncate">{d.name}</span><span className="fx-n">{d.count}</span></button>;
 
   return (
     <div className="tg-split">
@@ -178,7 +178,7 @@ export function DictionariesTab({ projectId, overview, perms, onChanged }: { pro
 }
 
 function Cell({ value, onChange, mono, disabled, type }: { value: string; onChange: (v: string) => void; mono?: boolean; disabled?: boolean; type?: string }) {
-  return <input type={type} disabled={disabled} className={`${mono ? 'tg-mono text-xs' : ''} bg-transparent w-full h-7 px-1 rounded border border-transparent focus:border-[var(--flux-focus)] min-w-0`} value={value} onChange={(e) => onChange(e.target.value)} />;
+  return <input type={type} title={value} disabled={disabled} className={`${mono ? 'tg-mono text-xs' : ''} bg-transparent w-full h-7 px-1 rounded border border-transparent focus:border-[var(--flux-focus)] min-w-0`} value={value} onChange={(e) => onChange(e.target.value)} />;
 }
 
 function CreateDict({ projectId, onClose, onCreated }: { projectId: string; onClose: () => void; onCreated: (id: string) => void }) {

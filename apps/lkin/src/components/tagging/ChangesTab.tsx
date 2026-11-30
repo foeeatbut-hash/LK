@@ -150,14 +150,14 @@ export function ChangesTab({ projectId, overview, perms, onChanged }: { projectI
   return (
     <div className="flex flex-col min-h-0 flex-1">
       <Toolbar>
-        <Select className="!w-48" value={schemeId} onChange={setSchemeId} options={multi.map((s) => ({ value: s.id, label: s.name }))} aria-label="Схема" />
-        <Select className="!w-40" value={fromId} onChange={setFromId} options={versions.map((v) => ({ value: v.id, label: `С ${v.version}` }))} aria-label="С версии" />
+        <Select className="!w-72" value={schemeId} onChange={setSchemeId} options={multi.map((s) => ({ value: s.id, label: s.name }))} aria-label="Схема" />
+        <Select className="!w-44" value={fromId} onChange={setFromId} options={versions.map((v) => ({ value: v.id, label: `С ${v.version}` }))} aria-label="С версии" />
         <ArrowRight size={14} className="tg-faint" />
-        <Select className="!w-40" value={toId} onChange={setToId} options={versions.map((v) => ({ value: v.id, label: `На ${v.version}${v.status === 'draft' ? ' (черновик)' : ''}` }))} aria-label="На версию" />
+        <Select className="!w-52" value={toId} onChange={setToId} options={versions.map((v) => ({ value: v.id, label: `На ${v.version}${v.status === 'draft' ? ' (черновик)' : ''}` }))} aria-label="На версию" />
         <FilterSeg<'sandbox' | 'registry'> label="Что пересчитывать" value={source} onChange={setSource} options={[{ value: 'sandbox', label: 'Стенд' }, { value: 'registry', label: 'Теги проекта', count: regInfo?.total, hint: 'Настоящие теги проекта читаются, но не меняются' }]} />
         <label className="inline-flex items-center gap-1 text-xs"><input type="checkbox" checked={includeFrozen} onChange={(e) => setIncludeFrozen(e.target.checked)} />с замороженными</label>
         <Btn tone={mig ? 'plain' : 'primary'} onClick={calc} disabled={busy || !fromId || !toId || fromId === toId || !perms.edit}><Play size={14} />Рассчитать</Btn>
-        {list.length > 0 && <div className="ml-auto"><Select className="!w-56" value={mig?.id || ''} onChange={(v) => v && open(v)} aria-label="Прежние расчёты" options={[{ value: '', label: 'Прежние расчёты…' }, ...list.map((m) => ({ value: m.id, label: `${m.fromVersion} → ${m.toVersion} · ${m.status === 'applied' ? 'применён' : m.status === 'rolledback' ? 'откачен' : 'расчёт'} · ${m.source === 'registry' ? 'теги' : 'стенд'}` }))]} /></div>}
+        {list.length > 0 && <div className="ml-auto"><Select className="!w-72" value={mig?.id || ''} onChange={(v) => v && open(v)} aria-label="Прежние расчёты" options={[{ value: '', label: 'Прежние расчёты…' }, ...list.map((m) => ({ value: m.id, label: `${m.fromVersion} → ${m.toVersion} · ${m.status === 'applied' ? 'применён' : m.status === 'rolledback' ? 'откачен' : 'расчёт'} · ${m.source === 'registry' ? 'теги' : 'стенд'}` }))]} /></div>}
       </Toolbar>
       {err && <div className="px-4 pt-2"><div className="tg-issue" data-sev="error">{err}</div></div>}
       {!mig && !err && (
@@ -196,7 +196,7 @@ export function ChangesTab({ projectId, overview, perms, onChanged }: { projectI
               {!reasons.length && <div className="tg-muted text-xs px-2">Конфликтов нет</div>}
             </aside>
             <div ref={scroller} className="overflow-auto min-w-0">
-              <div className="tg-grid-head" style={{ gridTemplateColumns: '32px minmax(320px,1fr) 120px minmax(160px,1fr) 190px' }}><span className="tg-cell" /><span className="tg-cell">Было → Стало</span><span className="tg-cell">Состояние</span><span className="tg-cell">Причина</span><span className="tg-cell">Решение</span></div>
+              <div className="tg-grid-head" style={{ gridTemplateColumns: '32px minmax(300px,1.1fr) 128px minmax(220px,1fr) 230px' }}><span className="tg-cell" /><span className="tg-cell">Было → Стало</span><span className="tg-cell">Состояние</span><span className="tg-cell">Причина</span><span className="tg-cell">Решение</span></div>
               {!rows.length && <div className="p-4 tg-muted">Нет позиций по выбранным условиям.</div>}
               <div style={{ height: virt.getTotalSize(), position: 'relative', minWidth: 'max-content' }}>
                 {virt.getVirtualItems().map((v) => {
@@ -204,22 +204,24 @@ export function ChangesTab({ projectId, overview, perms, onChanged }: { projectI
                   const hard = r.reasons.find((x) => x.level === 'hard') || r.reasons[0];
                   const res = mig.options.resolutions.find((x) => x.itemId === r.itemId);
                   return (
-                    <div key={r.itemId} className="tg-grid-row" style={{ gridTemplateColumns: '32px minmax(320px,1fr) 120px minmax(160px,1fr) 190px', transform: `translateY(${v.start}px)`, top: 0, height: 44 }} aria-selected={r.itemId === openId} onClick={() => setOpenId(r.itemId === openId ? '' : r.itemId)}>
+                    <div key={r.itemId} className="tg-grid-row" style={{ gridTemplateColumns: '32px minmax(300px,1.1fr) 128px minmax(220px,1fr) 230px', transform: `translateY(${v.start}px)`, top: 0, height: 44 }} aria-selected={r.itemId === openId} onClick={() => setOpenId(r.itemId === openId ? '' : r.itemId)}>
                       <span className="tg-cell !px-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={checked.has(r.itemId)} onChange={() => setChecked((s) => { const n = new Set(s); n.has(r.itemId) ? n.delete(r.itemId) : n.add(r.itemId); return n; })} aria-label={`Отметить ${r.oldTag}`} /></span>
                       <span className="tg-cell tg-diff">{r.finalTag !== r.oldTag || r.newTag !== r.oldTag ? <><TagDiff a={r.oldTag} b={r.newTag || r.oldTag} mark="old" /><ArrowRight size={12} className="tg-arrow" /><TagDiff a={r.oldTag} b={r.newTag || r.oldTag} mark="new" /></> : <span className="tg-tag">{r.oldTag}</span>}</span>
                       <span className="tg-cell"><Status tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Status></span>
-                      <span className="tg-cell text-xs" title={hard?.message}>{hard ? hard.message : ''}{r.docs > 0 && r.status !== 'unchanged' ? ` · документов: ${r.docs}` : ''}</span>
+                      <span className="tg-cell tg-cell-block !whitespace-normal text-xs" title={r.reasons.filter((x) => x.level === 'hard').map((x) => x.message).join('\n') || hard?.message}>
+                        <span className="tg-clamp">{hard ? hard.message : ''}{r.docs > 0 && r.status !== 'unchanged' ? ` · документов: ${r.docs}` : ''}</span>
+                      </span>
                       <span className="tg-cell" onClick={(e) => e.stopPropagation()}>
-                        {mig.status === 'planned' && perms.edit && (r.status === 'conflict' || r.status === 'blocked' || r.status === 'resolved' || r.status === 'auto' || r.status === 'deferred')
+                        {mig.status === 'planned' && perms.edit && ['conflict', 'blocked', 'resolved', 'auto', 'deferred'].includes(r.status)
                           ? <select className="fx-input !h-7 text-xs" value={res?.action && ACTIONS.some((a) => a.value === res.action) ? res.action : ''} onChange={(e) => doAction([r.itemId], e.target.value)} aria-label="Решение по позиции">{ACTIONS.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select>
-                          : <span className="tg-muted text-xs">{res ? ACTIONS.find((a) => a.value === res.action)?.label : ''}</span>}
+                          : <span className="tg-muted text-xs" title={mig.status !== 'planned' ? 'Расчёт уже применён или откачен' : !perms.edit ? 'Нужно право «Стенд проверки»' : 'Решение не нужно'}>{res ? ACTIONS.find((a) => a.value === res.action)?.label : mig.status !== 'planned' ? '—' : !perms.edit ? 'Нет права решать' : r.status === 'kept' ? 'Исключение сохранено' : 'Решение не нужно'}</span>}
                       </span>
                     </div>
                   );
                 })}
               </div>
             </div>
-            {open1 && <RowDetail row={open1} def={toDef} dicts={dicts} onClose={() => setOpenId('')} />}
+            {open1 && <RowDetail row={open1} def={toDef} dicts={dicts} rows={mig.rows} onFocus={(id) => { setQ(''); setSf('all'); setReason(''); setOpenId(id); const i = mig.rows.findIndex((x) => x.itemId === id); if (i >= 0) setTimeout(() => virt.scrollToIndex(i), 50); }} onClose={() => setOpenId('')} />}
           </div>
           <div className="flex items-center gap-2 px-4 h-12 border-t border-[var(--flux-line)]">
             {mig.status === 'planned' && <span className="text-xs tg-muted">{mig.ready ? 'Конфликтов нет: миграцию можно применить.' : `Не решено конфликтов: ${sum.conflict}. Применить нельзя, пока они есть.`}</span>}
@@ -239,7 +241,7 @@ export function ChangesTab({ projectId, overview, perms, onChanged }: { projectI
   );
 }
 
-function RowDetail({ row, def, dicts, onClose }: { row: PlanRow; def: SchemeDef | null; dicts: Record<string, unknown>; onClose: () => void }) {
+function RowDetail({ row, def, dicts, rows, onFocus, onClose }: { row: PlanRow; def: SchemeDef | null; dicts: Record<string, unknown>; rows: PlanRow[]; onFocus: (id: string) => void; onClose: () => void }) {
   void dicts;
   const keys = def?.segments.map((s) => s.key) || [...new Set([...Object.keys(row.oldValues), ...Object.keys(row.newValues)])];
   return (
@@ -253,7 +255,7 @@ function RowDetail({ row, def, dicts, onClose }: { row: PlanRow; def: SchemeDef 
           </tbody></table></div>
         <div><div className="tg-h">Причины</div>
           {!row.reasons.length && <div className="tg-muted">Замечаний нет.</div>}
-          {row.reasons.map((r, i) => <div key={i} className="tg-issue" data-sev={r.level === 'hard' ? 'error' : 'warn'}><div>{r.message}<small>{REASON_LABEL[r.code]}</small></div></div>)}
+          {row.reasons.map((r, i) => <div key={i} className="tg-issue" data-sev={r.level === 'hard' ? 'error' : 'warn'}><div>{r.message}<small>{REASON_LABEL[r.code]}</small>{r.with && r.with.length > 0 && <small>Совпадает с: {r.with.map((id) => { const o = rows.find((x) => x.itemId === id); return <button key={id} type="button" className="tg-link tg-mono" onClick={() => onFocus(id)}>{o ? o.oldTag : 'позиция вне плана'}</button>; })}</small>}</div></div>)}
         </div>
         {row.alias && <div className="text-xs"><span className="tg-muted">Будет псевдоним: </span><span className="tg-mono">{row.alias.oldTag}</span></div>}
         {row.newOverride && <div className="text-xs"><span className="tg-muted">Исключение: </span>{row.newOverride.reason}</div>}
