@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { loadTestProfiles, type TestProfileInfo } from '../../api/testProfiles';
+import { TestModeBadge } from '../TestModeBadge';
 import {
   AlertCircle,
   ArrowLeft,
@@ -74,6 +76,14 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
   // Login state
   const [loginEmail, setLoginEmail] = useState<string>('');
   const [loginPassword, setLoginPassword] = useState<string>('');
+  const [testProfiles, setTestProfiles] = useState<TestProfileInfo[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void loadTestProfiles().then((list) => alive && setTestProfiles(list));
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Invite flow state
   const [inviteStep, setInviteStep] = useState<'check' | 'verify_email' | 'onboarding'>('check');
@@ -134,6 +144,21 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
     setBusy(true);
     try {
       const user = await signInWithPassword(loginEmail.trim(), loginPassword, describeThisDevice());
+      onAuthenticated(user);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Ошибка входа. Проверьте данные.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTestSignIn = async (p: TestProfileInfo) => {
+    setLoginEmail(p.email);
+    setLoginPassword(p.password);
+    setError(null);
+    setBusy(true);
+    try {
+      const user = await signInWithPassword(p.email, p.password, describeThisDevice());
       onAuthenticated(user);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Ошибка входа. Проверьте данные.');
@@ -268,6 +293,7 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
             <span className="sm:hidden">Кабинет ОВиК</span>
             <span className="hidden sm:inline">Личный кабинет инженера ОВиК · Пилот</span>
           </span>
+          <TestModeBadge />
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -394,6 +420,35 @@ export const AuthFlow: React.FC<AuthFlowProps> = ({
                     <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </form>
+
+                {testProfiles.length > 0 && (
+                  <div className="pt-4 border-t border-[var(--line)] space-y-2">
+                    <p className="text-xs font-semibold text-[var(--text-2)]">Тестовые профили</p>
+                    <ul className="border border-[var(--line)] rounded-lg divide-y divide-[var(--line)] overflow-hidden">
+                      {testProfiles.map((p) => (
+                        <li key={p.email}>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleTestSignIn(p)}
+                            className="w-full flex items-center justify-between gap-3 px-3 py-2 text-left bg-[var(--side)] hover:bg-[var(--hover)] disabled:opacity-60 cursor-pointer"
+                          >
+                            <span className="min-w-0">
+                              <span className="block text-xs font-semibold text-[var(--text)]">{p.title}</span>
+                              <span className="block text-[11px] font-mono-tech text-[var(--text-3)] truncate">
+                                {p.email} · {p.password}
+                              </span>
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-text)] shrink-0">
+                              Войти
+                              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
                 {/* Manual invite token input */}
                 <div className="pt-4 border-t border-[var(--line)] space-y-2">
