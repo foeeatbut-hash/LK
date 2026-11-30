@@ -77,7 +77,7 @@ export function SlaBar({ sla }: { sla: StaffSlaView }) {
         <div className={`h-full rounded-full transition-all ${color}`} style={{ width: `${pct}%` }} />
       </div>
       <span className="text-[11px] leading-tight text-[var(--flux-text)] truncate tabular-nums">{line1}</span>
-      {line2 && <span className="text-[10px] leading-tight text-[var(--flux-text-muted)] truncate tabular-nums">{line2}</span>}
+      {line2 && <span className="text-[11px] leading-tight text-[var(--flux-text-muted)] truncate tabular-nums">{line2}</span>}
     </div>
   );
 }
