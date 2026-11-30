@@ -229,3 +229,9 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`;
   return `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} МБ`;
 }
+
+/** Номер заявки из кода: `ЗВ-2026-0418` -> 418. Так #З-418 находит заявку. */
+export function requestNumberOf(code: string): number | null {
+  const m = /(\d+)(?!.*\d)/.exec(code);
+  return m ? Number(m[1]) : null;
+}

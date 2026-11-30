@@ -126,6 +126,8 @@ export interface ThreadSync {
   pinned: ChatMessage[];
   /** Первое непрочитанное на момент открытия темы; линия в ленте не прыгает при чтении. */
   openUnread: { fromSeq: number | null; count: number };
+  /** Для какой темы сейчас лежат сообщения (при смене темы на кадр остаются старые). */
+  loadedFor: string;
   loading: boolean;
   loadError: string | null;
   online: boolean;
@@ -152,6 +154,7 @@ export function useThreadSync(thread: ChatThread | null, me: Me, onReadChange: (
   const [state, setState] = useState<ThreadSyncState>(EMPTY_SYNC);
   const [meta, setMeta] = useState<ThreadMeta>({ myReadSeq: 0, peerReadSeq: 0, unreadCount: 0, mentionUnread: 0, lastSeq: 0, pinned: [] });
   const [openUnread, setOpenUnread] = useState<{ fromSeq: number | null; count: number }>({ fromSeq: null, count: 0 });
+  const [loadedFor, setLoadedFor] = useState('');
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
@@ -210,6 +213,7 @@ export function useThreadSync(thread: ChatThread | null, me: Me, onReadChange: (
     setState(waiting.length ? { ...start, messages: [...start.messages, ...waiting] } : start);
     setMeta(metaFromThread(thread));
     setOpenUnread({ fromSeq, count: thread.unreadCount });
+    setLoadedFor(id);
     setLoadError(null);
     setPollError(null);
     setLoading(true);
@@ -224,7 +228,7 @@ export function useThreadSync(thread: ChatThread | null, me: Me, onReadChange: (
           applyPage(s, { messages: latest.messages, rev: latest.rev, hasMoreBefore: latest.hasMoreBefore, hasMoreAfter: latest.hasMoreAfter }, needAround ? 'around' : 'latest'),
         );
         setMeta((m) => metaFrom(latest, m));
-        if (thread.unreadCount > 0) {
+        if (thread.unreadCount > 0 || latest.unreadCount > 0) {
           const f = firstUnreadSeq(latest.messages, latest.myReadSeq, scope);
           setOpenUnread({ fromSeq: f, count: latest.unreadCount });
         }
@@ -566,6 +570,7 @@ export function useThreadSync(thread: ChatThread | null, me: Me, onReadChange: (
     meta,
     pinned,
     openUnread,
+    loadedFor,
     loading,
     loadError,
     online,

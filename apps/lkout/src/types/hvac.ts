@@ -199,6 +199,8 @@ export interface ChatAttachment {
 }
 
 export interface ChatReplyPreview {
+  /** Место исходного сообщения в теме: по нему лента находит его, даже если оно не загружено. */
+  seq?: number;
   authorName: string;
   text: string;
   deleted?: boolean;

@@ -27,6 +27,7 @@ import type {
 } from '../types/hvac';
 import type { UserProfile } from '../types/domain';
 import { ApiError } from './client';
+import { requestNumberOf } from '../utils/chatView';
 import type { MockDbState } from './mockDb';
 import { can, isVezaStaff } from './permissions';
 
@@ -147,11 +148,6 @@ function initialsOf(name: string): string {
   );
 }
 
-export function requestNumberOf(code: string): number | null {
-  const m = /(\d+)(?!.*\d)/.exec(code);
-  return m ? Number(m[1]) : null;
-}
-
 export function participantsOf(db: MockDbState, thread: ChatThread): ChatParticipant[] {
   const project = projectOf(db, thread.projectId);
   const out: ChatParticipant[] = [];
@@ -186,10 +182,11 @@ function hashtagOf(db: MockDbState, thread: ChatThread): string | undefined {
 }
 
 function previewOf(m: ChatMessage): ChatReplyPreview {
-  if (m.deletedAt) return { authorName: m.authorName, text: '', deleted: true };
+  if (m.deletedAt) return { seq: m.seq, authorName: m.authorName, text: '', deleted: true };
   const text = m.text.replace(/\s+/g, ' ').trim();
   const att = m.attachments?.[0] ?? m.attachment;
   return {
+    seq: m.seq,
     authorName: m.authorName,
     text: (text || att?.label || '').slice(0, 160),
   };
