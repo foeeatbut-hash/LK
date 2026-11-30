@@ -8,7 +8,7 @@ import { buildPdfBuffer, verifyPdfBuffer } from './pdf';
 const PROJECT: HvacProject = {
   id: 'proj-30', code: '2026-ОВ-118', name: 'БЦ «Северный парк», корп. 2', city: 'Санкт-Петербург',
   stage: 'Стадия РД', gip: 'А. К. Смирнов', winterDesignTempC: -24, deadline: '2026-12-20',
-  curatorName: 'С. Лаптев', systemsSummary: [], description: 'Тестовый проект на 30 позиций',
+  curatorName: 'Демо Инженер', systemsSummary: [], description: 'Тестовый проект на 30 позиций',
 };
 
 function makePositions(count: number): EquipmentPosition[] {

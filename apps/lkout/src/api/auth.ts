@@ -229,7 +229,7 @@ export async function createInvite(
         isVeza: false,
         assignedManagerId: user.role === 'veza_manager' ? user.id : 'u-veza-manager',
         assignedManagerName:
-          user.role === 'veza_manager' ? user.name : 'Елена Морозова',
+          user.role === 'veza_manager' ? user.name : 'Менеджер ВЕЗА',
       };
       db.organizations.push(org);
     }
@@ -381,7 +381,7 @@ export async function requestNewInviteLink(
     const db = getDb();
     const inv = db.invites.find((i) => i.token === token.trim());
     const nowIso = new Date().toISOString();
-    const managerName = inv?.assignedManagerName || 'Елена Морозова';
+    const managerName = inv?.assignedManagerName || 'Менеджер ВЕЗА';
     const email = requesterEmail?.trim() || inv?.email || 'не указан';
 
     if (inv) {
