@@ -66,6 +66,10 @@ $ForceBuild = $Force -and $Command -eq 'build'
 # Приложения, пересобранные в этом запуске: работающий сервер с ними перезапускается.
 $script:Rebuilt = @()
 
+# Если в системе задан NODE_ENV=production, npm ci пропустит dev-зависимости и сборка упадёт;
+# тестовые профили входа тоже выключились бы. Для локального запуска переменная не нужна.
+Remove-Item Env:NODE_ENV -ErrorAction SilentlyContinue
+
 $env:npm_config_cache = Join-Path $LocalRoot 'npm-cache'
 $env:npm_config_update_notifier = 'false'
 $env:npm_config_fund = 'false'
@@ -84,11 +88,41 @@ function Get-AppNames([string]$Name) {
 
 function Assert-Node {
   if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-    throw 'Не найден Node.js. Установите Node.js 22 или новее с nodejs.org и запустите снова.'
+    # Node только что поставили, а это окно открыто со старым PATH.
+    foreach ($dir in @("$env:ProgramFiles\nodejs", "${env:ProgramFiles(x86)}\nodejs", "$env:LOCALAPPDATA\Programs\nodejs")) {
+      if ($dir -and (Test-Path -LiteralPath (Join-Path $dir 'node.exe'))) { $env:Path = $dir + ';' + $env:Path; break }
+    }
+  }
+  if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+    throw "Не найден Node.js. Скачайте установщик LTS на https://nodejs.org/ru (версия 22 или новее), установите с настройками по умолчанию и запустите снова. Если только что установили - закройте это окно и запустите заново."
   }
   $ver = ((& node -v) | Out-String).Trim()
   $major = if ($ver -match '^v?(\d+)') { [int]$Matches[1] } else { 0 }
-  if ($major -lt 22) { throw "Нужен Node.js 22 или новее, а установлен $major." }
+  if ($major -lt 22) { throw "Нужен Node.js 22 или новее, а установлен $ver. Скачайте LTS на https://nodejs.org/ru, установите поверх и запустите снова." }
+  if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { throw 'Node.js найден, а npm нет: переустановите Node.js с https://nodejs.org/ru (с настройками по умолчанию).' }
+}
+
+# Доступен ли реестр npm: без него первая установка не пройдёт. Проверяется один раз за запуск.
+$script:RegistryChecked = $false
+function Assert-Registry {
+  if ($script:RegistryChecked) { return }
+  $script:RegistryChecked = $true
+  try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+  $reg = 'https://registry.npmjs.org/'
+  try {
+    $cfg = ((& cmd.exe /d /c 'npm config get registry 2>nul') | Out-String).Trim()
+    if ($cfg -match '^https?://') { $reg = $cfg }
+  } catch {}
+  try {
+    Invoke-WebRequest -Uri $reg -UseBasicParsing -TimeoutSec 20 | Out-Null
+  } catch {
+    # Любой ответ сервера (даже ошибка) значит, что сеть есть; нет ответа - нет связи.
+    if ($_.Exception.Response) { return }
+    throw ("Не удаётся связаться с реестром пакетов npm ($reg): $($_.Exception.Message)`n" +
+      "Нужен доступ в интернет для первой установки. Если выход в сеть идёт через корпоративный прокси, выполните в командной строке:`n" +
+      "  npm config set proxy http://адрес-прокси:порт`n  npm config set https-proxy http://адрес-прокси:порт`n" +
+      "и запустите снова. Проверьте также антивирус и брандмауэр.")
+  }
 }
 
 # Команда через cmd: в PowerShell 5.1 вывод ошибок npm в stderr при
@@ -100,15 +134,32 @@ function Invoke-Logged([string]$Dir, [string]$CommandLine, [string]$LogName) {
   $code = $LASTEXITCODE
   if ($code -ne 0) {
     Write-Host "Ошибка, код $code. Последние строки журнала ${log}:"
-    Get-Content -LiteralPath $log -Tail 40 -Encoding UTF8 | ForEach-Object { Write-Host ('  ' + $_) }
-    throw "Команда «$CommandLine» в папке $Dir завершилась с кодом $code."
+    $tail = @(Get-Content -LiteralPath $log -Tail 40 -Encoding UTF8)
+    $tail | ForEach-Object { Write-Host ('  ' + $_) }
+    $text = $tail -join "`n"
+    $hint = ''
+    if ($text -match 'ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|CERT_|SELF_SIGNED|UNABLE_TO_VERIFY|proxy') { $hint = ' Похоже на проблему сети или прокси: проверьте интернет, прокси (npm config set proxy ...) и антивирус.' }
+    elseif ($text -match 'EPERM|EBUSY|EACCES|EPROTO') { $hint = ' Похоже, файлы блокирует антивирус или другая программа: добавьте C:\LK_Cache в исключения антивируса и запустите снова.' }
+    elseif ($text -match 'ENOSPC') { $hint = ' Не хватает места на диске.' }
+    throw "Команда «$CommandLine» в папке $Dir завершилась с кодом $code.$hint Полный журнал: $log"
   }
 }
 
 function Sync-Sources {
   if ($SourceRoot -ieq $RunRoot) { return }
-  Ensure-Dir $RunRoot
-  Ensure-Dir $StateRoot
+  foreach ($need in @('apps\lkout\package.json', 'apps\lkin\package.json', 'packages\core\package.json', 'packages\selection\package.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $SourceRoot $need))) {
+      throw "В папке $SourceRoot нет $need. Архив распакован не полностью: распакуйте весь ZIP (правая кнопка - Извлечь всё) и запускайте из распакованной папки."
+    }
+  }
+  if ($SourceRoot.Length -gt 120) { Write-Host "Предупреждение: путь к папке очень длинный ($($SourceRoot.Length) знаков). Если распаковка или копирование падают, перенесите папку ближе к корню диска, например в C:\LK." }
+  try {
+    Ensure-Dir $RunRoot
+    Ensure-Dir $StateRoot
+    Ensure-Dir $LogRoot
+  } catch {
+    throw "Не удалось создать рабочую папку $LocalRoot ($($_.Exception.Message)). Задайте другое место переменной окружения LK_LOCAL_ROOT, например D:\LK_Cache."
+  }
   $exclude = $GeneratedDirNames + @(
     (Join-Path $SourceRoot 'apps\lkin\data'),
     (Join-Path $SourceRoot 'apps\lkout\data')
@@ -140,6 +191,7 @@ function Install-Deps([string]$RelDir) {
   $hash = (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash
   $installed = (Test-Path -LiteralPath (Join-Path $dir 'node_modules')) -and (Test-Path -LiteralPath $stamp)
   if (-not $ForceInstall -and $installed -and ((Get-Content -LiteralPath $stamp -Raw).Trim() -eq $hash)) { return }
+  Assert-Registry
   Write-Step "Зависимости $RelDir (npm ci, первый раз — несколько минут)"
   Invoke-Logged $dir 'npm ci' ('install-' + $key)
   Set-Content -LiteralPath $stamp -Value $hash -Encoding ASCII
@@ -168,6 +220,7 @@ function Prepare-Apps([string[]]$Names) {
   foreach ($p in $PackageDirs) { Install-Deps $p }
   foreach ($n in $Names) { Install-Deps $AppInfo[$n].Dir }
   foreach ($n in $Names) { Build-App $n }
+  foreach ($n in $Names) { Ensure-Dir (Join-Path $DataRoot $n) }
 }
 
 function Test-PortOpen([int]$Port) {
@@ -232,7 +285,8 @@ function Start-App([string]$Name) {
     $env:APP_URL = "http://localhost:$port"
     $env:LKIN_URL = "http://127.0.0.1:$($AppInfo.lkin.Port)"
   } else {
-    $env:NODE_ENV = 'production'
+    # NODE_ENV=production здесь нарочно не ставится: на своём компьютере включены
+    # тестовые профили входа (на сервере их нет). Собранный dist отдаётся и без него.
     $env:LKIN_DATA_DIR = $data
     $env:LKIN_DB = 'sqlite'
     # Только этот компьютер: без запроса брандмауэра и без входа из сети.
@@ -242,7 +296,6 @@ function Start-App([string]$Name) {
   Write-Step "Запуск $($info.Name)"
   $p = Start-Process -FilePath 'cmd.exe' -ArgumentList "/d /c cd /d `"$dir`" && npm start > `"$log`" 2>&1" -WindowStyle Hidden -PassThru
   Set-Content -LiteralPath (Join-Path $StateRoot ($Name + '.pid')) -Value $p.Id -Encoding ASCII
-  Remove-Item Env:NODE_ENV -ErrorAction SilentlyContinue
   $sw = [Diagnostics.Stopwatch]::StartNew()
   while ($sw.Elapsed.TotalSeconds -lt 120) {
     if ($p.HasExited) { break }
@@ -365,31 +418,40 @@ function New-Invite {
   Write-Host "Код подтверждения почты придёт в $(Join-Path $env:LK_DATA_DIR 'почта.txt')"
 }
 
-$names = Get-AppNames $App
-switch ($Command) {
-  'open' {
-    # После R01 кабинет LKOUT берёт файлы и переписку у LKIN, поэтому ярлык LKOUT поднимает оба сервера.
-    $toRun = if ($App -eq 'lkout') { @('lkin', 'lkout') } else { $names }
-    Prepare-Apps $toRun
-    foreach ($n in $toRun) { Start-App $n }
-    foreach ($n in $names) { Start-Process ("http://localhost:" + $AppInfo[$n].Port + "/") }
-  }
-  'start' { Prepare-Apps $names; foreach ($n in $names) { Start-App $n } }
-  'stop' { foreach ($n in $names) { Stop-App $n } }
-  'restart' { foreach ($n in $names) { Stop-App $n }; Prepare-Apps $names; foreach ($n in $names) { Start-App $n } }
-  'status' { Show-Status }
-  'sync' { Sync-Sources; Write-Step "Рабочая копия обновлена: $RunRoot" }
-  'install' { Assert-Node; Sync-Sources; foreach ($p in $PackageDirs) { Install-Deps $p }; foreach ($n in $names) { Install-Deps $AppInfo[$n].Dir } }
-  'build' { Prepare-Apps $names }
-  'test' { Test-Apps $names }
-  'logs' {
-    foreach ($n in $names) {
-      $log = Join-Path $LogRoot ('server-' + $n + '.log')
-      Write-Host "== $log"
-      if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 60 -Encoding UTF8 }
+try {
+  $names = Get-AppNames $App
+  switch ($Command) {
+    'open' {
+      # После R01 кабинет LKOUT берёт файлы и переписку у LKIN, поэтому ярлык LKOUT поднимает оба сервера.
+      $toRun = if ($App -eq 'lkout') { @('lkin', 'lkout') } else { $names }
+      Prepare-Apps $toRun
+      foreach ($n in $toRun) { Start-App $n }
+      foreach ($n in $names) { Start-Process ("http://localhost:" + $AppInfo[$n].Port + "/") }
+      Write-Host ''
+      Write-Host 'Готово. Остановить серверы: СТОП.cmd (или local\STOP.cmd). Журналы: ' $LogRoot
     }
+    'start' { Prepare-Apps $names; foreach ($n in $names) { Start-App $n } }
+    'stop' { foreach ($n in $names) { Stop-App $n } }
+    'restart' { foreach ($n in $names) { Stop-App $n }; Prepare-Apps $names; foreach ($n in $names) { Start-App $n } }
+    'status' { Show-Status }
+    'sync' { Sync-Sources; Write-Step "Рабочая копия обновлена: $RunRoot" }
+    'install' { Assert-Node; Sync-Sources; foreach ($p in $PackageDirs) { Install-Deps $p }; foreach ($n in $names) { Install-Deps $AppInfo[$n].Dir } }
+    'build' { Prepare-Apps $names }
+    'test' { Test-Apps $names }
+    'logs' {
+      foreach ($n in $names) {
+        $log = Join-Path $LogRoot ('server-' + $n + '.log')
+        Write-Host "== $log"
+        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 60 -Encoding UTF8 }
+      }
+    }
+    'shortcuts' { New-Shortcuts }
+    'reset-data' { Reset-Data $App }
+    'invite' { New-Invite }
   }
-  'shortcuts' { New-Shortcuts }
-  'reset-data' { Reset-Data $App }
-  'invite' { New-Invite }
+} catch {
+  Write-Host ''
+  Write-Host ('ОШИБКА: ' + $_.Exception.Message) -ForegroundColor Red
+  Write-Host "Журналы установки, сборки и серверов: $LogRoot"
+  exit 1
 }
