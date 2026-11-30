@@ -296,17 +296,21 @@ function Start-App([string]$Name) {
     $env:LK_PUBLIC_URL = "http://localhost:$port"
     $env:APP_URL = "http://localhost:$port"
     $env:LKIN_URL = "http://127.0.0.1:$($AppInfo.lkin.Port)"
+    $env:LKOUT_TEST_PROFILES = '1'
   } else {
     # NODE_ENV=production здесь нарочно не ставится: на своём компьютере включены
     # тестовые профили входа (на сервере их нет). Собранный dist отдаётся и без него.
     $env:LKIN_DATA_DIR = $data
     $env:LKIN_DB = 'sqlite'
+    $env:LKIN_TEST_PROFILES = '1'
     # Только этот компьютер: без запроса брандмауэра и без входа из сети.
     $env:FLUX_LISTEN_HOST = '127.0.0.1'
     $env:LKOUT_URL = "http://127.0.0.1:$($AppInfo.lkout.Port)"
   }
   Write-Step "Запуск $($info.Name)"
   $p = Start-Process -FilePath 'cmd.exe' -ArgumentList "/d /c cd /d `"$dir`" && npm start > `"$log`" 2>&1" -WindowStyle Hidden -PassThru
+  Remove-Item Env:LKIN_TEST_PROFILES -ErrorAction SilentlyContinue
+  Remove-Item Env:LKOUT_TEST_PROFILES -ErrorAction SilentlyContinue
   Set-Content -LiteralPath (Join-Path $StateRoot ($Name + '.pid')) -Value $p.Id -Encoding ASCII
   $sw = [Diagnostics.Stopwatch]::StartNew()
   while ($sw.Elapsed.TotalSeconds -lt 120) {

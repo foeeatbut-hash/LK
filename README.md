@@ -57,6 +57,8 @@ Git не нужен. Подходит архив с GitHub: **Code → Download 
 
 Для проверки без настоящих учётных записей на своём компьютере есть встроенные
 тестовые профили входа — [docs/test-profiles.md](docs/test-profiles.md).
+LKOUT: `owner@test.lkout.local`, LKIN: `test.owner`; пароль у всех `Test-Profile-2026`.
+Локальный запуск включает их сам (`LKIN_TEST_PROFILES=1`, `LKOUT_TEST_PROFILES=1`), на сервере они выключены.
 
 ### Если что-то не работает
 

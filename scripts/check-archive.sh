@@ -63,6 +63,10 @@ done
 log "3. Сборка (prisma generate входит в сборку LKIN)"
 (cd "$SRC/apps/lkout" && npm run build)
 (cd "$SRC/apps/lkin" && npm run build)
+# Свежая установка: клиенты Prisma должны существовать (их создаёт npm run generate:all, он входит в сборку)
+for c in client-sqlite client-pg; do
+  [ -f "$SRC/apps/lkin/prisma-clients/$c/index.js" ] || fail "LKIN: после сборки нет prisma-clients/$c (generate:all не отработал)"
+done
 [ -f "$SRC/apps/lkin/dist/server.cjs" ] || fail "LKIN: нет dist/server.cjs после сборки"
 [ -d "$SRC/apps/lkout/dist" ] || fail "LKOUT: нет dist после сборки"
 
@@ -97,13 +101,13 @@ export SERVICE_KEYS_FILE="$DATA/service-keys.json"
 export SRC DATA WORK PORT_IN PORT_OUT
 setsid bash -c '
   cd "$SRC/apps/lkin"
-  PORT="$PORT_IN" LKIN_DATA_DIR="$DATA/lkin" LKIN_DB=sqlite FLUX_LISTEN_HOST=127.0.0.1 \
+  PORT="$PORT_IN" LKIN_TEST_PROFILES=1 LKIN_DATA_DIR="$DATA/lkin" LKIN_DB=sqlite FLUX_LISTEN_HOST=127.0.0.1 \
     LKOUT_URL="http://127.0.0.1:$PORT_OUT" exec npm start >"$WORK/lkin.log" 2>&1
 ' &
 PIDS+=($!)
 setsid bash -c '
   cd "$SRC/apps/lkout"
-  PORT="$PORT_OUT" LK_DATA_DIR="$DATA/lkout" LK_HOST=127.0.0.1 LK_PUBLIC_URL="http://localhost:$PORT_OUT" \
+  PORT="$PORT_OUT" LKOUT_TEST_PROFILES=1 LK_DATA_DIR="$DATA/lkout" LK_HOST=127.0.0.1 LK_PUBLIC_URL="http://localhost:$PORT_OUT" \
     APP_URL="http://localhost:$PORT_OUT" LKIN_URL="http://127.0.0.1:$PORT_IN" exec npm start >"$WORK/lkout.log" 2>&1
 ' &
 PIDS+=($!)
