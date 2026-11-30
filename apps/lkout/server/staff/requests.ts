@@ -526,7 +526,7 @@ export async function handleStaffRequests(
 
   recordStaffEvent(ctx, tr.event, {
     actorName: actor.name,
-    summary: `Заявка ${item.code || item.id}: ${currentStatus} → ${target}`,
+    summary: `Заявка ${item.code || item.id}: ${externalRequestLabel(currentStatus)} → ${externalRequestLabel(target)}`,
   });
   ctx.scheduleSave();
   sendStaffJson(res, 200, {

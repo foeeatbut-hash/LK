@@ -11,9 +11,9 @@ export interface StaffSlaView {
 }
 
 const BAND_COLOR: Record<SlaBand, string> = {
-  green: 'bg-emerald-500',
-  yellow: 'bg-amber-500',
-  red: 'bg-rose-500',
+  green: 'bg-[var(--flux-ok)]',
+  yellow: 'bg-[var(--flux-warn)]',
+  red: 'bg-[var(--flux-bad)]',
 };
 
 function fmtDuration(ms: number): string {
@@ -32,7 +32,7 @@ function fmtMsk(iso: string): string {
 export function SlaBar({ sla }: { sla: StaffSlaView }) {
   const paused = sla.state === 'paused';
   const pct = paused ? 100 : Math.min(100, Math.max(6, Math.round(sla.ratio * 100)));
-  const color = paused ? 'bg-slate-400/70' : (BAND_COLOR[sla.band] ?? 'bg-slate-400');
+  const color = paused ? 'bg-[var(--flux-line-strong)]' : (BAND_COLOR[sla.band] ?? 'bg-[var(--flux-line-strong)]');
 
   let title = 'Срок на паузе';
   if (!paused && sla.deadlineUtc) {
@@ -43,7 +43,7 @@ export function SlaBar({ sla }: { sla: StaffSlaView }) {
 
   return (
     <div className="shrink-0 flex flex-col gap-0.5 w-24" title={title} aria-label={title} data-sla-band={paused ? 'paused' : sla.band}>
-      <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+      <div className="h-1.5 w-full rounded-full bg-[var(--flux-sel)] overflow-hidden">
         <div className={`h-full rounded-full transition-all ${color}`} style={{ width: `${pct}%` }} />
       </div>
       <span className="text-[11px] leading-tight text-[var(--flux-text-muted)] truncate tabular-nums">

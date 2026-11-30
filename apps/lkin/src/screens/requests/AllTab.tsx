@@ -57,7 +57,7 @@ export function AllTab({ items, total, pageSize, loading, filters, onFiltersChan
       </div>
       <div className="flex-1 min-h-0 overflow-auto">
         {loading && items.length === 0 ? (
-          <div className="p-4 flex flex-col gap-2">{Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-8 rounded bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" />)}</div>
+          <div className="p-4 flex flex-col gap-2">{Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-8 rounded bg-[var(--flux-sel)] animate-pulse" />)}</div>
         ) : items.length === 0 ? (
           <div className="fx-empty py-16"><div className="fx-empty-title">Заявки не найдены</div></div>
         ) : (

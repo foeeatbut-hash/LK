@@ -3,6 +3,8 @@ import { diffVersions, type ResultPosition, type ResultVersion } from '@veza/cor
 import type { StaffPositionItem } from './PositionsTable';
 
 const RES_LABEL: Record<ResultPosition['status'], string> = { verified: 'Проверено', corrected: 'Исправлено', rejected: 'Отклонено', waiting: 'Ожидает решения' };
+const RES_ST: Record<ResultPosition['status'], string> = { verified: 'fx-st-ok', corrected: 'fx-st-info', rejected: 'fx-st-bad', waiting: 'fx-st-warn' };
+const CHANGE: Record<'added' | 'changed' | 'removed', string> = { added: 'добавлена', changed: 'изменена', removed: 'удалена' };
 
 export interface ResultVersionsProps {
   versions: ResultVersion[]; positions: StaffPositionItem[]; approvedVersion?: number;
@@ -13,47 +15,65 @@ export const ResultVersions: React.FC<ResultVersionsProps> = ({ versions, positi
   const [previewOpen, setPreviewOpen] = useState(false);
   const [note, setNote] = useState('');
   const [compareN, setCompareN] = useState<number | null>(null);
-  const previewRows = positions.map((p) => ({
-    id: p.id, tag: p.systemTag,
-    status: (p.status === 'verified' || p.status === 'corrected' || p.status === 'rejected' ? p.status : 'waiting') as ResultPosition['status'],
-  }));
+  const tagOf = (id: string) => positions.find((p) => p.id === id)?.systemTag ?? id;
+  // Автопроверенные позиции в версию не попадают — предпросмотр показывает ровно то, что уйдёт.
+  const previewRows = positions
+    .filter((p) => p.status !== 'auto_ok' && p.status !== 'auto_warn')
+    .map((p) => ({
+      id: p.id, tag: p.systemTag,
+      status: (p.status === 'verified' || p.status === 'corrected' || p.status === 'rejected' ? p.status : 'waiting') as ResultPosition['status'],
+    }));
+  const waiting = previewRows.filter((r) => r.status === 'waiting').length;
+  const decided = previewRows.length - waiting;
 
   return (
-    <div className="space-y-3 text-xs">
+    <div className="space-y-3 text-[13px]">
       {canPublish && !readOnly && (
-        <div className="flex items-center justify-between rounded border border-neutral-200 p-2.5 dark:border-neutral-700">
-          <span>Сформировать и отправить проектировщику новую версию результата.</span>
-          <button type="button" disabled={busy} onClick={() => setPreviewOpen((v) => !v)} className="rounded bg-blue-600 px-3 py-1.5 font-medium text-white disabled:opacity-50">Опубликовать результат</button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border border-[var(--flux-line)] rounded-[var(--flux-radius-md)] px-3 py-2">
+          <span className="text-[var(--flux-text-muted)]">Новая версия результата уйдёт проектировщику как «Изм. {versions.length + 1}».</span>
+          <button type="button" disabled={busy} aria-expanded={previewOpen} onClick={() => setPreviewOpen((v) => !v)} className="fx-btn fx-btn-primary fx-btn-sm">Опубликовать результат…</button>
         </div>
       )}
       {previewOpen && (
-        <div className="space-y-2 rounded border border-blue-300 bg-blue-50/40 p-3 dark:border-blue-800 dark:bg-blue-950/30">
-          <div className="font-semibold">Предпросмотр: Изм. {versions.length + 1}</div>
-          <ul className="space-y-1">{previewRows.map((r) => <li key={r.id} className="flex justify-between"><span>{r.tag}</span><span>{RES_LABEL[r.status]}</span></li>)}</ul>
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Комментарий к версии" className="w-full rounded border px-2 py-1 dark:border-neutral-700 dark:bg-neutral-900" />
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setPreviewOpen(false)} className="rounded border px-2.5 py-1 dark:border-neutral-700">Отмена</button>
-            <button type="button" disabled={busy} onClick={async () => { await onPublish(note.trim() || undefined); setNote(''); setPreviewOpen(false); }} className="rounded bg-blue-600 px-2.5 py-1 font-medium text-white">Подтвердить</button>
+        <div className="space-y-2 border border-[var(--flux-line-strong)] bg-[var(--flux-bg)] rounded-[var(--flux-radius-md)] p-3">
+          <div className="font-semibold">Предпросмотр: Изм. {versions.length + 1} <span className="font-normal text-[var(--flux-text-muted)] tabular-nums">· решено {decided}, ждут {waiting}</span></div>
+          {previewRows.length === 0 ? <p className="text-xs text-[var(--flux-text-muted)]">В версию пока нечего включать: ни одна позиция не отправлена инженеру.</p> : (
+            <ul className="divide-y divide-[var(--flux-line)]">{previewRows.map((r) => <li key={r.id} className="flex items-center justify-between py-1"><span>{r.tag}</span><span className={`fx-st ${RES_ST[r.status]}`}>{RES_LABEL[r.status]}</span></li>)}</ul>
+          )}
+          {waiting > 0 && <p className="fx-note fx-note-warn">Позиции «ожидает решения» проектировщик увидит как «ждёт ответа», принять версию он сможет только после ответа по ним.</p>}
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Комментарий к версии (необязательно)" aria-label="Комментарий к версии" className="fx-input h-7 w-full" />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-[var(--flux-text-muted)]">Проектировщик получит результат и письмо. Опубликованную версию изменить нельзя.</span>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setPreviewOpen(false)} className="fx-btn fx-btn-sm">Отмена</button>
+              <button type="button" disabled={busy || decided === 0} onClick={async () => { await onPublish(note.trim() || undefined); setNote(''); setPreviewOpen(false); }} className="fx-btn fx-btn-primary fx-btn-sm">{busy ? 'Публикация…' : 'Опубликовать'}</button>
+            </div>
           </div>
         </div>
       )}
-      {versions.length === 0 ? <p className="py-4 text-center text-neutral-500">Результаты ещё не публиковались.</p> : (
-        <div className="space-y-2">
+      {versions.length === 0 ? (
+        <div className="fx-empty py-8"><div className="fx-empty-title">Результаты ещё не публиковались</div></div>
+      ) : (
+        <ul className="space-y-2">
           {[...versions].reverse().map((v) => {
             const prev = versions.find((item) => item.n === v.n - 1) ?? null;
             const diffs = prev && compareN === v.n ? diffVersions(prev, v) : null;
             return (
-              <div key={v.n} className="rounded border border-neutral-200 p-2.5 dark:border-neutral-700">
+              <li key={v.n} className="border border-[var(--flux-line)] rounded-[var(--flux-radius-md)] px-3 py-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-semibold">Изм. {v.n} · {new Date(v.createdAt).toLocaleString('ru-RU')} · {v.createdBy}{approvedVersion === v.n && <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-800">Принято</span>}</div>
-                  {prev && <button type="button" onClick={() => setCompareN(compareN === v.n ? null : v.n)} className="text-blue-600 hover:underline">{compareN === v.n ? 'Скрыть' : `Сравнить с Изм. ${prev.n}`}</button>}
+                  <div className="font-medium tabular-nums">Изм. {v.n} <span className="font-normal text-[var(--flux-text-muted)]">· {new Date(v.createdAt).toLocaleString('ru-RU')} · {v.createdBy}</span>
+                    {approvedVersion === v.n && <span className="fx-badge fx-badge-accent ml-2">принята проектировщиком</span>}</div>
+                  {prev && <button type="button" onClick={() => setCompareN(compareN === v.n ? null : v.n)} className="text-xs text-[var(--flux-accent-text)] hover:underline">{compareN === v.n ? 'Скрыть сравнение' : `Сравнить с Изм. ${prev.n}`}</button>}
                 </div>
-                {v.note && <p className="mt-1 text-neutral-600 dark:text-neutral-300">{v.note}</p>}
-                {diffs && <div className="mt-2 rounded bg-neutral-50 p-2 dark:bg-neutral-800/60">{diffs.length === 0 ? 'Изменений нет.' : diffs.map((d) => `${d.positionId}: ${d.change}`).join('; ')}</div>}
-              </div>
+                {v.note && <p className="mt-1 text-[var(--flux-text-muted)]">{v.note}</p>}
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
+                  {v.positions.map((p) => <span key={p.positionId} className="inline-flex items-center gap-1"><span>{tagOf(p.positionId)}</span><span className={`fx-st ${RES_ST[p.status]}`}>{RES_LABEL[p.status]}</span></span>)}
+                </div>
+                {diffs && <div className="mt-2 border-t border-[var(--flux-line)] pt-1.5 text-xs">{diffs.length === 0 ? 'Изменений нет.' : diffs.map((d) => `${tagOf(d.positionId)}: ${CHANGE[d.change]}`).join(' · ')}</div>}
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
     </div>
   );
